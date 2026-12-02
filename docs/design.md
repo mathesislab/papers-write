@@ -135,7 +135,11 @@ One app later is then a matter of windows, not code.
   `tabs.rs` here). The pages draw the strip of tabs themselves (Tabs and
   TabStrip of papers-write/project, shared with papers-review). A tab's page is
   shown once it says it is drawn, the page before staying in view till then,
-  so no tab shows an empty page. Every tab of a project, a text, a PDF or a
+  so no tab shows an empty page. A single tab shows in the strip too, to be
+  closed. A project whose last tab is closed, or that has nothing to open with
+  (no main document), stays with no file open: a page of its frame without a
+  text (papers-tabs' page of no file, `routes/no-file`), not a tab; a file
+  opened takes its place, ⌘W on it takes the project away. Every tab of a project, a text, a PDF or a
   history, has the same frame (ProjectFrame of papers-write/project, also
   papers-review's): the project bar, the project's sidebar, the strip of
   tabs; only the content under the strip changes from tab to tab. macOS's own tabs are not

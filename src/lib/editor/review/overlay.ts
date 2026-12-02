@@ -365,6 +365,8 @@ export const theme = EditorView.baseTheme({
     whiteSpace: "pre-wrap",
   },
   ".cm-review-acc": { color: "var(--review-color)", whiteSpace: "pre-wrap" },
+  // the user's own inserted text is text of the editor, highlighted as such: in their colour all the same
+  ".cm-review-ins *, .cm-review-acc *": { color: "var(--review-color) !important" },
   ".cm-review-comment": {
     background: "color-mix(in srgb, var(--review-color) 16%, transparent)",
     borderBottom: "2px solid color-mix(in srgb, var(--review-color) 55%, transparent)",

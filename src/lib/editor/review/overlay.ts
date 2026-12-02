@@ -1,6 +1,6 @@
-// The review over the text, as Word's All Markup: the suggestions and comments of everyone as decorations, never in
-// the text itself. A suggestion's text is struck through and what it puts there is shown after it, both in the
-// colour of its author; a comment is a light highlight of its text (a small mark where it has none). Items whose
+// The review over the text, as Word's All Markup: the suggestions and comments of everyone as decorations. A
+// suggestion's text is struck through and what it puts there is shown after it, both in the colour of its author; the
+// user's own are held in the text itself (held.ts), their marks drawn here the same way; a comment is a light highlight of its text (a small mark where it has none). Items whose
 // text changed or is gone are dimmed; those decided (accepted, rejected, resolved, withdrawn) are not shown. On hover
 // a tooltip says who, when and what, with Accept and Reject (a suggestion) or Resolve (a comment) when the app takes
 // them (`act`); a click on one tells the app (`select`).
@@ -29,8 +29,11 @@ export function mapRange(r: { from: number; to: number }, changes: ChangeDesc): 
   return to < from ? { from: Math.min(from, to), to: Math.min(from, to) } : { from, to };
 }
 
-/** The app's items replaced (positions of the text after the transaction). */
+/** The app's items replaced (positions of the file's text, after the transaction): the user's put into the editor's
+ *  text, the others' placed on it (own.ts), as `placeItems`. */
 export const setItems = StateEffect.define<ReviewItem[]>();
+/** The others' items, placed on the editor's text. */
+export const placeItems = StateEffect.define<ReviewItem[]>();
 /** An item no longer shown, until the app gives the items again (accepted in the editor). */
 export const hideItem = StateEffect.define<string>();
 
@@ -40,7 +43,7 @@ export const itemsField = StateField.define<ReviewItem[]>({
   update(items, tr) {
     if (tr.docChanged) items = items.map((i) => ({ ...i, at: mapRange(i.at, tr.changes) }));
     for (const e of tr.effects) {
-      if (e.is(setItems)) items = e.value;
+      if (e.is(placeItems)) items = e.value;
       else if (e.is(hideItem)) items = items.filter((i) => i.id !== e.value);
     }
     return items;
@@ -62,6 +65,9 @@ export type Shown = {
   dim: boolean;
   /** the app's item, if it has one */
   item: ReviewItem | null;
+  /** one of the user's own, held in the text: its inserted and struck spans (what it puts there is not drawn after
+   *  it, it is there) */
+  held?: { ins: readonly { from: number; to: number }[]; del: readonly { from: number; to: number }[] };
 };
 
 /** The person's slug of an id (`<slug>-<n>`). */
@@ -186,6 +192,12 @@ export function viewDecorations(shown: Shown[], view: ReviewView): DecorationSet
       else ranges.push(Decoration.widget({ widget: new MarkerWidget(classes(s, "marker"), s.id), side: -1 }).range(s.from));
       continue;
     }
+    if (s.held) {
+      // Original: the inserted text hidden (`hiddenRanges`), the struck text plain; Accepted: the other way round
+      if (view !== "original") for (const r of s.held.ins) ranges.push(Decoration.mark({ class: classes(s, view === "accepted" ? "acc" : "ins"), attributes }).range(r.from, r.to));
+      if (view === "markup") for (const r of s.held.del) ranges.push(Decoration.mark({ class: classes(s, "del"), attributes }).range(r.from, r.to));
+      continue;
+    }
     if (view === "original") continue;
     const done = applies(s, view);
     if (!done && s.from < s.to) ranges.push(Decoration.mark({ class: classes(s, "del"), attributes }).range(s.from, s.to));
@@ -197,12 +209,17 @@ export function viewDecorations(shown: Shown[], view: ReviewView): DecorationSet
   return Decoration.set(ranges, true);
 }
 
-/** The ranges of the text hidden in a view (Accepted: what the suggestions replace), merged where they overlap: the
- *  cursor cannot land inside them. */
+/** The ranges of the text hidden in a view, merged where they overlap: the cursor cannot land inside them. Accepted:
+ *  what the suggestions replace (the user's: their struck text); Original: the user's inserted text. */
 export function hiddenRanges(shown: Shown[], view: ReviewView): { from: number; to: number }[] {
-  if (view !== "accepted") return [];
+  if (view === "markup") return [];
+  const ranges = shown.flatMap((s) => {
+    if (s.kind !== "suggestion") return [];
+    if (s.held) return [...(view === "accepted" ? s.held.del : s.held.ins)];
+    return view === "accepted" && s.from < s.to && applies(s, view) ? [{ from: s.from, to: s.to }] : [];
+  });
   const out: { from: number; to: number }[] = [];
-  for (const s of shown.filter((s) => s.kind === "suggestion" && s.from < s.to && applies(s, view)).sort((a, b) => a.from - b.from || a.to - b.to)) {
+  for (const s of ranges.sort((a, b) => a.from - b.from || a.to - b.to)) {
     const last = out[out.length - 1];
     if (last && s.from <= last.to) last.to = Math.max(last.to, s.to);
     else out.push({ from: s.from, to: s.to });
@@ -235,8 +252,9 @@ function when(time: string): string {
 
 /** What a suggestion does, in words. */
 function what(state: EditorState, s: Shown): string {
-  const old = state.sliceDoc(s.from, s.to);
-  if (s.from === s.to) return `Insert “${clip(s.insert ?? "")}”`;
+  // the user's own: the text it strikes, of its range
+  const old = s.held ? s.held.del.map((r) => state.sliceDoc(r.from, r.to)).join("") : state.sliceDoc(s.from, s.to);
+  if (!old) return `Insert “${clip(s.insert ?? "")}”`;
   if (!s.insert) return `Delete “${clip(old)}”`;
   return `Replace “${clip(old, 30)}” with “${clip(s.insert, 30)}”`;
 }

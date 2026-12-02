@@ -13,6 +13,7 @@
 
 import { invertedEffects } from "@codemirror/commands";
 import { StateEffect, StateField, type ChangeDesc, type EditorState, type Text, type Transaction } from "@codemirror/state";
+import { difference } from "../difference.ts";
 
 /** A marked span of the editor's text, of the suggestion `key`. */
 export type Span = { from: number; to: number; key: number };
@@ -176,6 +177,16 @@ export function fileText(doc: Text, held: Held): string {
 
 /** The file's text of a state. */
 export const fileTextOf = (state: EditorState) => fileText(state.doc, heldOf(state));
+
+/** The change of the editor's text that makes the file's `text` (none: it is that already): the least change of the
+ *  file's text, around the user's inserted text at its ends (what is inside it goes). */
+export function fileChange(state: EditorState, text: string): { from: number; to: number; insert: string } | null {
+  const held = heldOf(state);
+  const change = difference(fileText(state.doc, held), text);
+  if (change.from === change.to && !change.insert) return null;
+  const from = toEditor(held, change.from, change.from === change.to ? -1 : 1);
+  return { from, to: Math.max(from, toEditor(held, change.to, -1)), insert: change.insert };
+}
 
 /** The inserted text of [from, to), in order. */
 export function insertedIn(doc: Text, held: Held, from: number, to: number): string {

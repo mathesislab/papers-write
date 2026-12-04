@@ -59,11 +59,8 @@ impl Host for Write {
         if project.as_ref().is_some_and(|p| p.manifest.kind == Some(write_core::project::Kind::Notes)) {
             return Ok(write_core::notes::search(root, "").into_iter().next().map(|n| n.path));
         }
-        let main = project.and_then(|p| p.main());
-        match main {
-            Some(main) => Ok(Some(main)),
-            None => Err(format!("{}: no main document (Project Info…)", root.display())),
-        }
+        // its main document, else none: its page of no file (a folder opened shows its files in the sidebar)
+        Ok(project.and_then(|p| p.main()))
     }
 
     fn no_file_page(&self) -> Option<&'static str> {

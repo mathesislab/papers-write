@@ -1,12 +1,14 @@
-//! A project: a folder with `write.toml`, which says what the files do not (the name, short name and colour, the
-//! main document, the build folder, what builds its Markdown, the library searched). A document belongs to the project of the nearest folder
-//! above it that has one. The file is read as written; a change writes only its own keys, so the comments and the
-//! keys the app does not know stay.
+//! A project (a workspace): a folder with `write.toml`, which says what the files do not (the name, short name and
+//! colour, the main document, the build folder, what builds its Markdown, the library searched), or a folder opened
+//! as one (`set_opened`), which has no such file till a setting of it is changed. A document belongs to the project of
+//! the nearest folder above it that is either. The file is read as written; a change writes only its own keys, so the
+//! comments and the keys the app does not know stay.
 
 use std::fmt;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::RwLock;
 
 use serde::{Deserialize, Deserializer, Serialize};
 use toml_edit::{Array, DocumentMut, Item, value};
@@ -201,11 +203,23 @@ pub fn build_dir_of(document: &Path) -> PathBuf {
     }
 }
 
-/// The folder of the project `path` belongs to: the nearest folder that has a `write.toml`, from the folder of `path`
-/// (or `path` itself, a folder) upwards.
+/// The folders opened as projects (the app's project bar): projects without a `write.toml` of their own.
+static OPENED: RwLock<Vec<PathBuf>> = RwLock::new(Vec::new());
+
+/// The folders opened as projects, as the app has them now: a folder among them is a project without `write.toml`.
+pub fn set_opened(folders: Vec<PathBuf>) {
+    *OPENED.write().unwrap_or_else(|e| e.into_inner()) = folders;
+}
+
+/// The folder of the project `path` belongs to: the nearest folder that has a `write.toml` or was opened as a project,
+/// from the folder of `path` (or `path` itself, a folder) upwards.
 pub fn find(path: &Path) -> Option<PathBuf> {
     let start = if path.is_dir() { path } else { path.parent()? };
-    start.ancestors().find(|dir| dir.join(MANIFEST).is_file()).map(Path::to_path_buf)
+    let opened = OPENED.read().unwrap_or_else(|e| e.into_inner());
+    start
+        .ancestors()
+        .find(|dir| dir.join(MANIFEST).is_file() || opened.iter().any(|o| o == dir))
+        .map(Path::to_path_buf)
 }
 
 impl Project {
@@ -215,6 +229,10 @@ impl Project {
             return Err(Error::NotAFolder(root.to_path_buf()));
         }
         let path = root.join(MANIFEST);
+        // a folder opened as a project, without `write.toml`: nothing said yet (the file written at its first change)
+        if !path.exists() {
+            return Ok(Project { root: root.to_path_buf(), manifest: Manifest::default(), document: DocumentMut::new() });
+        }
         let text = fs::read_to_string(&path).map_err(|e| Error::Read(path.clone(), e))?;
         let document: DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| Error::Manifest(path.clone(), e.to_string()))?;
         let manifest = toml_edit::de::from_str(&text).map_err(|e| Error::Manifest(path, e.to_string()))?;
@@ -711,5 +729,26 @@ mod tests {
         assert_eq!(short_count(9949), "9.9k");
         assert_eq!(short_count(9950), "10k");
         assert_eq!(short_count(12_400), "12k");
+    }
+
+    #[test]
+    fn a_folder_opened_is_a_project_without_write_toml() {
+        let root = std::env::temp_dir().join(format!("pw-opened-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("src/deep")).unwrap();
+        fs::write(root.join("src/deep/a.md"), "").unwrap();
+        let root = root.canonicalize().unwrap();
+        let file = root.join("src/deep/a.md");
+        assert_eq!(find(&file), None);
+        set_opened(vec![root.clone()]);
+        assert_eq!(find(&file), Some(root.clone()));
+        let project = Project::of(&file).unwrap().unwrap();
+        assert_eq!(project.main(), None);
+        assert!(!root.join(MANIFEST).exists());
+        // a write.toml nearer the file wins
+        fs::write(root.join("src/write.toml"), "").unwrap();
+        assert_eq!(find(&file), Some(root.join("src")));
+        set_opened(Vec::new());
+        let _ = fs::remove_dir_all(&root);
     }
 }

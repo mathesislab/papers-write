@@ -87,6 +87,8 @@ pub fn run() {
         .manage(notes::Started::default())
         .setup(|app| {
             settings::init(app.handle());
+            // the folders of the project bar are projects from the start, a `write.toml` or not (project::find)
+            projects::with_saved(app.handle(), |_| ());
             // a frozen main thread said in the log, with where it is held
             watchdog::start(app.handle());
             // elsewhere than on macOS the files to open are the arguments of the command

@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, EventTarget, Manager, Webview};
+use tauri::{AppHandle, Emitter, Manager, Webview};
 use crate::sheet::{self, Level};
 use tauri_plugin_dialog::DialogExt;
 use write_core::colour::Colour;
@@ -72,6 +72,9 @@ fn data_dir(app: &AppHandle) -> Option<PathBuf> {
 }
 
 /// What the app keeps, changed by `f` and written back when it changed.
+/// Whether the folders of the bar were told to the core once (at the first reading of the state).
+static OPENED_SET: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 pub(crate) fn with_saved<T>(app: &AppHandle, f: impl FnOnce(&mut Saved) -> T) -> T {
     let dir = data_dir(app);
     let state = app.state::<Projects>();
@@ -79,6 +82,10 @@ pub(crate) fn with_saved<T>(app: &AppHandle, f: impl FnOnce(&mut Saved) -> T) ->
     let saved = slot.get_or_insert_with(|| dir.as_deref().map(Saved::load).unwrap_or_default());
     let before = saved.clone();
     let out = f(saved);
+    // the folders of the bar are projects, a `write.toml` or not (project::find)
+    if saved.bar != before.bar || !OPENED_SET.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        project::set_opened(saved.bar.clone());
+    }
     if *saved != before
         && let Some(dir) = &dir
     {
@@ -394,28 +401,18 @@ pub fn create_project(app: AppHandle, window: Webview, root: String, manifest: M
     documents::open_file(&app, &root.join(main))
 }
 
-/// A folder opened as a project: with `write.toml`, in the bar and its main document opened; without, the window
-/// of text in front (a new one when there is none: a PDF's window has no card) asks for what to write in one.
+/// A folder opened as a project, at once: in the bar, its files last open shown again, or its main document, or its
+/// page of no file. Nothing is asked and nothing written in it: without `write.toml` it is a project all the same
+/// (project::find), the file written at the first setting of it changed.
 pub fn open(app: &AppHandle, root: &Path) -> Result<(), String> {
     let root = root.canonicalize().map_err(|e| format!("{}: {e}", root.display()))?;
     if !root.is_dir() {
         return Err(format!("{}: not a folder", root.display()));
     }
-    if root.join(project::MANIFEST).is_file() {
-        let project = Project::read(&root).map_err(|e| e.to_string())?;
-        with_saved(app, |saved| saved.opened(&root));
-        changed(app);
-        return crate::tabs::show_project(app, &project.root, crate::tabs::Target::Front);
-    }
-    let text = documents::front(app).filter(|w| !documents::path_of(app, w.label()).is_some_and(|p| documents::is_pdf(&p)));
-    let label = match text {
-        Some(window) => window.label().to_string(),
-        None => documents::make(app, None).map_err(|e| e.to_string())?,
-    };
-    app.state::<Projects>().asking.lock().unwrap().insert(label.clone(), root);
-    let _ = app.emit_to(EventTarget::webview(&label), "asking-project", ());
-    crate::tabs::select(app, &label);
-    Ok(())
+    let project = Project::read(&root).map_err(|e| e.to_string())?;
+    with_saved(app, |saved| saved.opened(&root));
+    changed(app);
+    crate::tabs::show_project(app, &project.root, crate::tabs::Target::Front)
 }
 
 /// A project of Open Recent opened as Open Project… opens one; what went wrong is told in a dialog.

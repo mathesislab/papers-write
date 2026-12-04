@@ -83,8 +83,8 @@ impl Default for Sidebar {
     }
 }
 
-/// The projects' sidebars as kept, and the last one changed, which a project shown for the first time takes and then
-/// keeps as its own (a project does not follow another's changes). Kept by the app (`Host::with_sidebars`); its fields
+/// The projects' sidebars as kept, and the last one changed, whose width a project shown for the first time takes (its
+/// files shown) and then keeps as its own (a project does not follow another's changes). Kept by the app (`Host::with_sidebars`); its fields
 /// are those of the app's saved state (`#[serde(flatten)]`).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -97,7 +97,13 @@ impl Sidebars {
     /// A project's sidebar (none: the pages of no project, which show the last one changed).
     pub fn of(&mut self, root: Option<&Path>) -> Sidebar {
         match root {
-            Some(root) => self.sidebars.entry(root.to_path_buf()).or_insert_with(|| self.sidebar.clone()).clone(),
+            // a project shown for the first time: the width last chosen, its files shown (a folder just opened, its
+            // files are what there is to see)
+            Some(root) => self
+                .sidebars
+                .entry(root.to_path_buf())
+                .or_insert_with(|| Sidebar { shown: true, tab: Some("files".into()), ..self.sidebar.clone() })
+                .clone(),
             None => self.sidebar.clone(),
         }
     }
@@ -1790,15 +1796,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_project_shown_first_takes_the_last_sidebar_changed_and_then_keeps_its_own() {
+    fn a_project_shown_first_takes_the_last_width_its_files_shown_and_then_keeps_its_own() {
         let (a, b) = (Path::new("/a"), Path::new("/b"));
-        let outline = Sidebar { tab: Some("outline".into()), ..Sidebar::default() };
+        let outline = Sidebar { shown: false, width: 300.0, tab: Some("outline".into()) };
         let files = Sidebar { tab: Some("files".into()), ..Sidebar::default() };
         let mut s = Sidebars::default();
         s.set(Some(a), outline.clone());
-        assert_eq!(s.of(Some(b)), outline);
+        // b, new: the width last chosen, shown on its files
+        let first = Sidebar { shown: true, width: 300.0, tab: Some("files".into()) };
+        assert_eq!(s.of(Some(b)), first);
         s.set(Some(a), files.clone());
-        assert_eq!(s.of(Some(b)), outline);
+        assert_eq!(s.of(Some(b)), first);
         assert_eq!(s.of(Some(a)), files);
         assert_eq!(s.of(None), files);
     }

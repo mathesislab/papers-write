@@ -20,19 +20,23 @@ pub struct Set {
     pub front: Option<String>,
     /// the names of pages that are not files (a history)
     pub titles: HashMap<String, String>,
+    /// the page shown while the project has no tab, no file open (`Host::no_file_page`): not a tab, nor saved
+    pub no_file: Option<String>,
 }
 
-/// What is left of a window once a page went: the page to bring to the front (the one shown went), and whether no
-/// tab is left.
+/// What is left of a window once a page went: the page to bring to the front (the one shown went), whether no
+/// tab is left, and the project whose last tab went and that stays, to show with no file open.
 #[derive(Debug, PartialEq)]
 pub struct Removed {
     pub next: Option<String>,
     pub empty: bool,
+    pub emptied: Option<PathBuf>,
 }
 
 impl Win {
+    /// The set of a page: one of its tabs, or its page of no file.
     pub fn set_of(&self, page: &str) -> Option<usize> {
-        self.sets.iter().position(|s| s.pages.iter().any(|p| p == page))
+        self.sets.iter().position(|s| s.pages.iter().any(|p| p == page) || s.no_file.as_deref() == Some(page))
     }
 
     pub fn set_for(&self, project: Option<&Path>) -> Option<usize> {
@@ -45,8 +49,9 @@ impl Win {
         self.sets.insert(0, set);
     }
 
+    /// Every page of the window: the tabs, and the pages of no file.
     pub fn pages(&self) -> impl Iterator<Item = &String> {
-        self.sets.iter().flat_map(|s| s.pages.iter())
+        self.sets.iter().flat_map(|s| s.pages.iter().chain(s.no_file.iter()))
     }
 
     /// The project shown.
@@ -80,16 +85,32 @@ impl Win {
         self.raise(i);
     }
 
-    /// A page as a tab of the set shown, after its tab in front; named `title` if it is not a file.
-    pub fn insert(&mut self, page: &str, title: Option<String>) {
+    /// A page as a tab of the set shown, after its tab in front; named `title` if it is not a file. The set's page of
+    /// no file, which it takes the place of, is given back to be closed.
+    pub fn insert(&mut self, page: &str, title: Option<String>) -> Option<String> {
         if self.sets.is_empty() {
             self.sets.push(Set::default());
         }
         let set = &mut self.sets[0];
+        let replaced = set.no_file.take();
         let at = set.front.as_ref().and_then(|f| set.pages.iter().position(|p| p == f)).map_or(set.pages.len(), |i| i + 1);
         set.pages.insert(at, page.to_string());
         if let Some(title) = title {
             set.titles.insert(page.to_string(), title);
+        }
+        replaced
+    }
+
+    /// `page` the page of no file of `project`, whose set has no tab (its last closed, or none to open), and in front
+    /// of it. Whether there is such a set.
+    pub fn show_no_file(&mut self, project: &Path, page: &str) -> bool {
+        match self.set_for(Some(project)) {
+            Some(i) if self.sets[i].pages.is_empty() => {
+                self.sets[i].no_file = Some(page.to_string());
+                self.sets[i].front = Some(page.to_string());
+                true
+            }
+            _ => false,
         }
     }
 
@@ -101,13 +122,19 @@ impl Win {
         }
     }
 
-    /// A page gone: the tab after it in front of its set, else the one before; a set emptied goes, and with it the
-    /// project shown, the next set shown then.
-    pub fn remove(&mut self, page: &str) -> Removed {
+    /// A page gone: the tab after it in front of its set, else the one before. A project whose last tab went stays
+    /// with `keep`, to be shown with no file open (`emptied`); else, and when its page of no file goes, its set goes,
+    /// the next set shown then. A set of loose files goes with its last tab.
+    pub fn remove(&mut self, page: &str, keep: bool) -> Removed {
         let Some(s) = self.set_of(page) else {
-            return Removed { next: None, empty: self.sets.is_empty() };
+            return Removed { next: None, empty: self.sets.is_empty(), emptied: None };
         };
         let set = &mut self.sets[s];
+        if set.no_file.as_deref() == Some(page) {
+            self.sets.remove(s);
+            let next = if s == 0 { self.sets.first().and_then(|s| s.front.clone()) } else { None };
+            return Removed { next, empty: self.sets.is_empty(), emptied: None };
+        }
         let i = set.pages.iter().position(|p| p == page).unwrap_or(0);
         let was_front = set.front.as_deref() == Some(page);
         set.pages.retain(|p| p != page);
@@ -116,11 +143,15 @@ impl Win {
             set.front = set.pages.get(i).or_else(|| set.pages.last()).cloned();
         }
         let emptied = set.pages.is_empty();
+        if emptied && keep && set.project.is_some() {
+            set.front = None;
+            return Removed { next: None, empty: false, emptied: set.project.clone() };
+        }
         if emptied {
             self.sets.remove(s);
         }
         let next = if s == 0 && (was_front || emptied) { self.sets.first().and_then(|s| s.front.clone()) } else { None };
-        Removed { next, empty: self.sets.is_empty() }
+        Removed { next, empty: self.sets.is_empty(), emptied: None }
     }
 
     /// A page moved to place `to` among the tabs of its set (dragged in the strip, or a step left or right); `to`
@@ -222,24 +253,58 @@ mod tests {
     fn the_tab_in_front_closed_gives_the_front_to_the_next_else_the_one_before() {
         let mut w = win(&[("/a", &["1", "2", "3"])]);
         w.bring("2");
-        assert_eq!(w.remove("2"), Removed { next: Some("3".into()), empty: false });
-        assert_eq!(w.remove("3"), Removed { next: Some("1".into()), empty: false });
+        assert_eq!(w.remove("2", false), Removed { next: Some("3".into()), empty: false, emptied: None });
+        assert_eq!(w.remove("3", false), Removed { next: Some("1".into()), empty: false, emptied: None });
     }
 
     #[test]
     fn a_tab_behind_closed_changes_nothing_shown() {
         let mut w = win(&[("/a", &["1", "2"]), ("/b", &["3"])]);
-        assert_eq!(w.remove("1"), Removed { next: None, empty: false });
-        assert_eq!(w.remove("3"), Removed { next: None, empty: false });
+        assert_eq!(w.remove("1", false), Removed { next: None, empty: false, emptied: None });
+        assert_eq!(w.remove("3", false), Removed { next: None, empty: false, emptied: None });
         assert_eq!(w.sets.len(), 1);
     }
 
     #[test]
     fn the_last_tab_of_the_project_shown_closed_shows_the_project_before_and_the_last_of_all_empties_the_window() {
         let mut w = win(&[("/a", &["1"]), ("/b", &["2"])]);
-        assert_eq!(w.remove("1"), Removed { next: Some("2".into()), empty: false });
+        assert_eq!(w.remove("1", false), Removed { next: Some("2".into()), empty: false, emptied: None });
         assert_eq!(w.shown(), Some(Path::new("/b")));
-        assert_eq!(w.remove("2"), Removed { next: None, empty: true });
+        assert_eq!(w.remove("2", false), Removed { next: None, empty: true, emptied: None });
+    }
+
+    #[test]
+    fn a_project_whose_last_tab_closed_stays_with_its_page_of_no_file_till_a_file_opens() {
+        let mut w = win(&[("/a", &["1"]), ("/b", &["2"])]);
+        assert_eq!(w.remove("1", true), Removed { next: None, empty: false, emptied: Some(PathBuf::from("/a")) });
+        assert_eq!(w.shown(), Some(Path::new("/a")));
+        assert!(w.show_no_file(Path::new("/a"), "e"));
+        assert_eq!(w.set_of("e"), Some(0));
+        assert!(w.sets[0].pages.is_empty());
+        assert_eq!(fronts(&w)[0], (Some(Path::new("/a")), Some("e")));
+        assert!(w.pages().any(|p| p == "e"));
+        // a file opened: its tab takes the place of the page of no file
+        assert_eq!(w.insert("3", None), Some("e".into()));
+        assert_eq!(w.sets[0].pages, ["3"]);
+        assert_eq!(w.set_of("e"), None);
+        assert!(!w.show_no_file(Path::new("/a"), "f"));
+    }
+
+    #[test]
+    fn the_page_of_no_file_closed_takes_its_project_away() {
+        let mut w = win(&[("/a", &["1"]), ("/b", &["2"])]);
+        w.remove("1", true);
+        w.show_no_file(Path::new("/a"), "e");
+        assert_eq!(w.remove("e", true), Removed { next: Some("2".into()), empty: false, emptied: None });
+        assert_eq!(w.shown(), Some(Path::new("/b")));
+    }
+
+    #[test]
+    fn loose_files_go_with_their_last_tab_kept_or_not() {
+        let mut w = Win::default();
+        w.show(None);
+        w.insert("1", None);
+        assert_eq!(w.remove("1", true), Removed { next: None, empty: true, emptied: None });
     }
 
     #[test]

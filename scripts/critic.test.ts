@@ -142,14 +142,11 @@ test("in the editor: suggest mode's marks are undone as any edit", async () => {
   const { history, undo } = await import("@codemirror/commands");
   const { criticReview } = await import("../src/lib/editor/review/criticMode.ts");
   const { setMode } = await import("../src/lib/editor/review/mode.ts");
-  const { undoSuggestion } = await import("../src/lib/editor/review/review.ts");
   let state = EditorState.create({ doc: "the line", extensions: [history(), criticReview(() => "MP")] });
   state = state.update({ effects: setMode.of("suggest") }).state;
   state = state.update({ changes: { from: 4, to: 8 }, userEvent: "delete.backward" }).state;
   assert.equal(state.doc.toString(), "the {--line--}{>>@MP<<}");
-  // the notes' history of suggestions is not there: undo is the text's
-  const view = { state, dispatch: (tr: unknown) => (state = (tr as { state: typeof state }).state) } as unknown as InstanceType<typeof EditorView>;
-  assert.equal(undoSuggestion(view), false);
+  // undo is the text's
   undo({ state, dispatch: (tr) => (state = tr.state) });
   assert.equal(state.doc.toString(), "the line");
 });

@@ -42,6 +42,7 @@
   import { LogicalPosition } from "@tauri-apps/api/dpi";
   import { onMount, untrack } from "svelte";
   import { EditorView } from "@codemirror/view";
+  import { EditorState } from "@codemirror/state";
   import { ensureSyntaxTree } from "@codemirror/language";
   import { getCurrentWebview } from "@tauri-apps/api/webview";
   import { part, popupReleased, ready } from "papers-write/project";
@@ -802,14 +803,17 @@
       // the pane and its PDF read first
       await new Promise((r) => setTimeout(r, 800));
     }
-    const head = view.state.selection.main.head;
-    const line = view.state.doc.lineAt(head);
+    // the file's text, which the PDF is built from (without the user's suggestions held in the editor's)
+    const sel = editor?.fileSelection();
+    if (!sel) return;
+    const state = EditorState.create({ doc: editor?.fileText() ?? "" });
+    const { from, to, head } = sel;
+    const line = state.doc.lineAt(head);
     // exactly, from the map the build left beside the PDF; else by the words around the cursor
     // the word selected, else the word at the cursor
-    const { from, to } = view.state.selection.main;
-    const selected = view.state.sliceDoc(from, to).trim();
-    const range = view.state.wordAt(head);
-    const word = selected && !/\s/.test(selected) ? selected : range ? view.state.sliceDoc(range.from, range.to) : "";
+    const selected = state.sliceDoc(from, to).trim();
+    const range = state.wordAt(head);
+    const word = selected && !/\s/.test(selected) ? selected : range ? state.sliceDoc(range.from, range.to) : "";
     const along = line.length ? (head - line.from) / line.length : 0;
     // the words around it, which pick its place among the word's places in the PDF
     const words = (t: string) => plainOf(t).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 1);
@@ -877,8 +881,8 @@
     }
   }
 
-  /** The text as typed. */
-  const current = () => editor?.view()?.state.doc.toString() ?? typed;
+  /** The text as typed: the file's (without the user's suggestions held in the editor's). */
+  const current = () => editor?.fileText() ?? typed;
 
   async function printThis() {
     try {
@@ -1035,7 +1039,10 @@
     const { from, to } = view.state.selection.main;
     if (from === to) return say("Select the text to comment on");
     const at = view.coordsAtPos(to) ?? view.coordsAtPos(from);
-    commenting = { from, to, x: at?.left ?? 40, y: (at?.bottom ?? 40) + 4 };
+    // the comment is on the file's text
+    const file = editor?.fileSelection();
+    if (!file || file.from === file.to) return say("Select text of the file to comment on, not only a suggestion's");
+    commenting = { from: file.from, to: file.to, x: at?.left ?? 40, y: (at?.bottom ?? 40) + 4 };
   }
 
   async function post(body: string) {

@@ -375,18 +375,28 @@ const columnDrag = ViewPlugin.fromClass(
       scroller.addEventListener("pointercancel", this.release);
     }
 
-    /** The places of the lines (px from the scroller's left), the size of an em, the room beside the column. */
+    /** The places of the lines (px from the scroller's left), the size of an em, the room beside the column, the
+     *  width the column and its margins are laid out in. The margin is read from the lines as the page laid them out,
+     *  not worked out again: with the page zoomed (the interface following the text), the container's width the
+     *  stylesheet goes by (`100cqw`) is not the scroller's width in the page's pixels, and the lines would be grabbed
+     *  where they are not drawn. */
     measure() {
       const scroller = this.view.scrollDOM;
       const em = parseFloat(getComputedStyle(this.view.contentDOM).fontSize) || 16;
       const room = 24;
-      const aside = this.view.dom.querySelector(".cm-gutters") ? 3.5 * em : 0;
-      const total = scroller.clientWidth;
+      const style = getComputedStyle(this.view.dom);
+      // the line numbers' room (`--aside`, with them only), in em
+      const aside = (parseFloat(style.getPropertyValue("--aside")) || 0) * em;
       // in px once registered (a length), else as set, in em
-      const set = getComputedStyle(this.view.dom).getPropertyValue("--column").trim();
+      const set = style.getPropertyValue("--column").trim();
       const column = (set.endsWith("px") ? parseFloat(set) : parseFloat(set) * em) || 46 * em;
-      const margin = (total - column) / 2;
-      return { em, room, aside, total, left: margin - aside - room, right: total - margin + room };
+      const width = scroller.clientWidth;
+      // the lines' room each side: `max(18px, margin)`
+      const line = this.view.contentDOM.querySelector(".cm-line");
+      const laid = line ? parseFloat(getComputedStyle(line).paddingRight) : NaN;
+      const margin = laid > 18 ? laid : (this.view.dom.clientWidth - column) / 2;
+      const total = laid > 18 ? 2 * laid + column : this.view.dom.clientWidth;
+      return { em, room, aside, width, total, left: margin - aside - room, right: width - margin + room };
     }
 
     near(e: PointerEvent): boolean {
@@ -405,7 +415,7 @@ const columnDrag = ViewPlugin.fromClass(
       const m = this.measure();
       const x = e.clientX - scroller.getBoundingClientRect().left;
       // the margin each side, from whichever line is held
-      const margin = x < m.total / 2 ? x + m.aside + m.room : m.total - x + m.room;
+      const margin = x < m.width / 2 ? x + m.aside + m.room : m.width - x + m.room;
       const most = Math.min(TEXT_WIDTH.most, (m.total - 36) / m.em);
       this.width = Math.round(Math.max(TEXT_WIDTH.least, Math.min(most, (m.total - 2 * margin) / m.em)));
       this.view.dom.style.setProperty("--column", `${this.width}em`);

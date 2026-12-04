@@ -37,8 +37,8 @@ impl Host for Write {
     }
 
     fn edited(&self, app: &AppHandle, page: &str) -> bool {
-        // changes typed that are not saved yet
-        crate::documents::is_modified(app, page)
+        // changes typed that are not saved yet, or an untitled document: none of it on disk
+        crate::documents::is_modified(app, page) || crate::documents::is_untitled(app, page)
     }
 
     fn project_of(&self, _app: &AppHandle, file: &Path) -> Option<PathBuf> {

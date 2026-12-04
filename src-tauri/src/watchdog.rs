@@ -11,6 +11,8 @@ use tauri::AppHandle;
 
 /// How long the main thread may not answer before it is said to be held.
 const HELD: Duration = Duration::from_secs(5);
+/// How long gdb may hold the app stopped to read its stacks.
+const GDB_TIME: Duration = Duration::from_secs(20);
 
 pub fn start(app: &AppHandle) {
     if !cfg!(target_os = "linux") {
@@ -64,18 +66,53 @@ fn stacks() {
             return;
         };
         let me = std::process::id();
+        // gdb's report into a file, not a pipe: gdb stops every thread of the app, this one too, so a pipe it filled
+        // (64 KB: the stacks of some 70 threads, many tabs open) would never be read, and gdb, waiting to write the
+        // rest, would hold the app stopped for good. gdb given `GDB_TIME` at most, then stopped (the app goes on)
+        let report = std::env::temp_dir().join(format!("papers-write-stacks-{me}.txt"));
+        let Ok(file) = std::fs::File::create(&report) else {
+            eprintln!("[papers-write] no file for the stacks: {}", report.display());
+            return;
+        };
         unsafe { libc::prctl(libc::PR_SET_PTRACER, libc::PR_SET_PTRACER_ANY, 0, 0, 0) };
-        let out = std::process::Command::new(gdb)
-            .args(["-p", &me.to_string(), "-batch", "-nx", "-ex", "set pagination off", "-ex", "thread apply all bt 40"])
+        // the limit kept by `timeout`, a process of its own: this thread, stopped by gdb with the others, cannot
+        let mut command = match which("timeout") {
+            Ok(timeout) => {
+                let mut c = std::process::Command::new(timeout);
+                c.args(["-s", "KILL", &GDB_TIME.as_secs().to_string()]).arg(gdb);
+                c
+            }
+            Err(()) => std::process::Command::new(gdb),
+        };
+        let started = command
+            .args(["-p", &me.to_string(), "-batch", "-nx", "-ex", "set pagination off", "-ex", "set debuginfod enabled off", "-ex", "thread apply all bt 40"])
             .stdin(std::process::Stdio::null())
-            .output();
+            .stdout(file)
+            .stderr(std::process::Stdio::null())
+            .spawn();
+        let finished = started.map(|mut gdb| {
+            let until = Instant::now() + GDB_TIME + Duration::from_secs(1);
+            loop {
+                match gdb.try_wait() {
+                    Ok(Some(_)) => return true,
+                    Ok(None) if Instant::now() < until => std::thread::sleep(Duration::from_millis(100)),
+                    _ => {
+                        let _ = gdb.kill();
+                        let _ = gdb.wait();
+                        return false;
+                    }
+                }
+            }
+        });
         unsafe { libc::prctl(libc::PR_SET_PTRACER, 0, 0, 0, 0) };
-        match out {
-            Ok(out) => {
-                let text = String::from_utf8_lossy(&out.stdout);
+        match finished {
+            Ok(finished) => {
+                let text = std::fs::read_to_string(&report).unwrap_or_default();
+                let _ = std::fs::remove_file(&report);
                 // the threads' stacks, not gdb's chatter about symbols
                 let stacks: Vec<&str> = text.lines().filter(|l| l.starts_with("Thread ") || l.starts_with('#') || l.is_empty()).collect();
-                eprintln!("[papers-write] stacks of the app's threads:\n{}\n[papers-write] (end of stacks)", stacks.join("\n"));
+                let cut = if finished { "" } else { " (gdb stopped after its time: some may be missing)" };
+                eprintln!("[papers-write] stacks of the app's threads{cut}:\n{}\n[papers-write] (end of stacks)", stacks.join("\n"));
             }
             Err(e) => eprintln!("[papers-write] gdb did not run: {e}"),
         }

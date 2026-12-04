@@ -241,6 +241,17 @@ pub fn project_list(app: AppHandle, window: Webview) -> Vec<Offered> {
 #[tauri::command]
 pub async fn project_bar(app: AppHandle, window: Webview) -> Bar {
     let project = crate::tabs::project_of_page(&app, window.label()).and_then(|root| Project::read(&root).ok());
+    // each project in a window of its own: no bar, the project (its colour) only
+    if crate::settings::get().project_windows {
+        if crate::tabs::window_of(&app, window.label()).is_none() {
+            return Bar { current: None, tiles: Vec::new() };
+        }
+        let current = match project {
+            Some(project) => Current { root: s(&project.root), name: project.name(), colour: colour_of(&project) },
+            None => Current { root: String::new(), name: "Loose Files".into(), colour: Colour::None },
+        };
+        return Bar { current: Some(current), tiles: Vec::new() };
+    }
     let roots = with_saved(&app, |saved| saved.bar.clone());
     let loose_tile = |current: bool| Tile {
         id: String::new(),

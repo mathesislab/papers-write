@@ -57,7 +57,12 @@ impl Host for Write {
     }
 
     fn windows(&self, _app: &AppHandle) -> Windows {
-        if crate::settings::get().tabs { Windows::Shared } else { Windows::PerPage }
+        let settings = crate::settings::get();
+        match (settings.tabs, settings.project_windows) {
+            (false, _) => Windows::PerPage,
+            (true, true) => Windows::PerProject,
+            (true, false) => Windows::Shared,
+        }
     }
 
     fn open(&self, app: &AppHandle, _root: &Path, file: Option<&Path>) -> Result<String, String> {
@@ -132,7 +137,7 @@ impl Host for Write {
 
     fn closed(&self, app: &AppHandle, page: &str) {
         // a tab closed (not the app quitting): its undo history goes
-        if !crate::tabs::is_quitting(app)
+        if !crate::tabs::keeps_what_closes(app)
             && let Some(path) = crate::documents::path_of(app, page)
         {
             crate::undo::drop_history(app, &path);

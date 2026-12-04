@@ -399,6 +399,14 @@ pub fn is_untitled(app: &AppHandle, page: &str) -> bool {
     app.state::<Documents>().paths.lock().unwrap().get(page).is_some_and(|p| p.is_none())
 }
 
+/// Whether any tab holds untitled text that was never saved.
+pub fn untitled_with_text(app: &AppHandle) -> bool {
+    let state = app.state::<Documents>();
+    let paths = state.paths.lock().unwrap().clone();
+    let blank = state.blank.lock().unwrap().clone();
+    unsaved_count(&paths, &blank) > 0
+}
+
 /// Whether the page holds untitled text that was never saved.
 fn unsaved(app: &AppHandle, page: &str) -> bool {
     let state = app.state::<Documents>();

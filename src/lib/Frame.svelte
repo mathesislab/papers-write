@@ -299,6 +299,7 @@
     {onsay}
     onclose={hideSidebar}
     oninfo={projects.current?.root ? () => (carding = projects.current?.root ?? null) : undefined}
+    loose={projects.current?.root === ""}
   />
 {/snippet}
 {#snippet folder()}{#if sideRoot}{@render files(sideRoot)}{/if}{/snippet}

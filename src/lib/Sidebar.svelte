@@ -30,6 +30,7 @@
     onsay,
     onclose,
     oninfo,
+    loose = false,
   }: {
     /** the folder shown: the project's, or the document's */
     root: string;
@@ -49,6 +50,8 @@
     onclose: () => void;
     /** the project's info (Project Info…): the folder is a project's, its line of what was found and ⚙ shown */
     oninfo?: () => void;
+    /** the window's loose files (tabs of no project) shown: said at the top, the folder that of the file in front */
+    loose?: boolean;
   } = $props();
 
   type Found = { what: string; value: string; source: string };
@@ -198,7 +201,9 @@
     <!-- the sidebar hidden, as View ▸ Show Sidebar and a click on the project's tile do -->
     <button class="close" onclick={onclose} title="Hide Sidebar" aria-label="Hide Sidebar">×</button>
   </div>
-  {#if oninfo && tab === "files"}
+  {#if loose && tab === "files"}
+    <div class="found loose" title="Files from anywhere, of no project: a tab's pin puts one back in the project it was taken from"><svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M3 8l2-4h14l2 4M3 8h18v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1zM9.5 12h5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" /></svg><span>Loose Files: the folder of the file in front</span></div>
+  {:else if oninfo && tab === "files"}
     {@const line = foundLine(found)}
     <!-- what the folder says of itself, a click to see it all and change it -->
     <button class="found" onclick={oninfo} title="Found in the folder (Project Info… to see and change it)">{line || "A folder"}</button>
@@ -298,6 +303,14 @@
     overflow: hidden;
     text-overflow: ellipsis;
     cursor: pointer;
+  }
+  .found.loose {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .found.loose:hover {
+    color: var(--muted);
   }
   .found:hover {
     color: var(--fg);

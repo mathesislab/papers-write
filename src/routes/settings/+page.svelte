@@ -419,6 +419,13 @@
         </label>
         <label class="row">
           <span>
+            <span class="label">Each project in its own window</span>
+            <span class="hint">No project bar: switch between projects as between windows. Asks first, then moves the open projects at once (View ▸ Each Project in Its Own Window)</span>
+          </span>
+          <input type="checkbox" class="switch" bind:checked={settings.project_windows} disabled={!settings.tabs} onchange={save} />
+        </label>
+        <label class="row">
+          <span>
             <span class="label">Project colour bar</span>
             <span class="hint">A thin bar in the project's colour along the top of its windows</span>
           </span>

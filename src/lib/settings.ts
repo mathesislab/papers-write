@@ -37,6 +37,8 @@ export type Settings = {
   /** Read Aloud: the command given the text ({text}); empty: none */
   read_aloud: string;
   tabs: boolean;
+  /** each project in a window of its own, with no project bar */
+  project_windows: boolean;
   /** light or dark, or as the system is */
   appearance: Appearance;
   /** the windows' zoom (⌘= ⌘− ⌘0 on a text): 1 is as designed */

@@ -124,6 +124,9 @@ pub struct Settings {
 
     /// the files open as tabs of one window; off: each in a window of its own
     pub tabs: bool,
+    /// each project in a window of its own, with no project bar (switched between as windows are); off: the projects
+    /// in one window, switched between by the project bar
+    pub project_windows: bool,
     /// a thin bar in the project's colour along the top of its windows
     pub project_colour_bar: bool,
     /// the project bar: always shown, shown on hover at the window's left edge, or hidden
@@ -171,6 +174,7 @@ impl Default for Settings {
             pandoc_path: String::new(),
             read_aloud: String::new(),
             tabs: true,
+            project_windows: false,
             project_colour_bar: false,
             project_bar: ProjectBar::Shown,
             check_updates: true,
@@ -336,6 +340,13 @@ fn sync_menu(app: &AppHandle, settings: &Settings) {
     if let Some(item) = app.menu().and_then(|m| m.get("figures-inline")).and_then(|k| k.as_check_menuitem().cloned()) {
         let _ = item.set_checked(settings.inline_figures);
     }
+    if let Some(item) = app.menu().and_then(|m| m.get("project-windows")).and_then(|k| k.as_check_menuitem().cloned()) {
+        let _ = item.set_checked(settings.project_windows);
+    }
+    // no project bar with a window for each project
+    if let Some(item) = app.menu().and_then(|m| m.get("project-bar")).and_then(|k| k.as_check_menuitem().cloned()) {
+        let _ = item.set_enabled(!settings.project_windows);
+    }
 }
 
 /// The narrowest and widest column of text (em).
@@ -449,8 +460,44 @@ pub fn show_settings(app: AppHandle, section: Option<String>) {
 
 /// The settings changed in the Settings window.
 #[tauri::command]
-pub async fn set_settings(app: AppHandle, settings: Settings) {
+pub async fn set_settings(app: AppHandle, mut settings: Settings) {
+    // the projects' windows changed only once asked (`set_project_windows`)
+    let asked = settings.project_windows;
+    settings.project_windows = get().project_windows;
     put(&app, settings);
+    if asked != get().project_windows {
+        set_project_windows(&app, asked);
+    }
+}
+
+/// Settings ▸ Window and View ▸ Each Project in Its Own Window: after asking, the open windows regrouped at once (each
+/// project to a window of its own, or all into the window in front); with untitled text open, nothing is moved till it
+/// is saved or closed.
+pub fn set_project_windows(app: &AppHandle, on: bool) {
+    // the check mark and the Settings window as they were till it is done
+    put(app, get());
+    if crate::documents::untitled_with_text(app) {
+        crate::sheet::tell(app, None, "Windows", "Save or close the untitled text first: it has no file to be opened again from.", crate::sheet::Level::Warning);
+        return;
+    }
+    let (message, button) = if on {
+        ("Each open project moves to a window of its own, and the project bar goes: switch between projects as between windows. Loose files go to a window of their own.", "Separate Windows")
+    } else {
+        ("The open projects come together in the window in front, switched between by the project bar.", "One Window")
+    };
+    let handle = app.clone();
+    crate::sheet::ask_then(app, None, "Windows", message, crate::sheet::Level::Info, &[button, "Cancel"], move |answer| {
+        if answer.as_deref() == Some("Cancel") || answer.is_none() {
+            return;
+        }
+        let mut settings = get();
+        settings.project_windows = on;
+        put(&handle, settings);
+        if let Err(e) = crate::tabs::regroup(&handle) {
+            crate::sheet::tell(&handle, None, "Windows", e, crate::sheet::Level::Warning);
+        }
+        let _ = handle.emit("projects-changed", ());
+    });
 }
 
 /// The label of the Settings window: one, not a document.
@@ -584,6 +631,7 @@ mod tests {
             pandoc_path: "/opt/bin/pandoc".into(),
             read_aloud: "bard --text {text}".into(),
             tabs: false,
+            project_windows: true,
             project_colour_bar: true,
             project_bar: ProjectBar::Hover,
             check_updates: false,

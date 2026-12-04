@@ -226,6 +226,8 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
                 &item("sidebar", "Show Files", Some("Alt+CmdOrCtrl+S"))?,
                 &item("outline", "Show Outline", Some("Alt+CmdOrCtrl+O"))?,
                 // the project bar hidden at the window's left edge till the pointer comes there (Settings ▸ Window)
+                // each project in a window of its own, with no project bar (Settings ▸ Window); asked first
+                &CheckMenuItem::with_id(app, "project-windows", "Each Project in Its Own Window", true, crate::settings::get().project_windows, None::<&str>)?,
                 &CheckMenuItem::with_id(
                     app,
                     "project-bar",
@@ -284,6 +286,8 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
                 &item("outline", "Show Outline", Some(if MAC { "Alt+CmdOrCtrl+O" } else { "Ctrl+Alt+H" }))?,
                 // the project bar hidden at the window's left edge till the pointer comes there (Settings ▸ Window)
                 // the bar pinned (always shown), or sliding in on hover: the bar's own pin does the same
+                // each project in a window of its own, with no project bar (Settings ▸ Window); asked first
+                &CheckMenuItem::with_id(app, "project-windows", "Each Project in Its Own Window", true, crate::settings::get().project_windows, None::<&str>)?,
                 &CheckMenuItem::with_id(
                     app,
                     "project-bar",
@@ -517,6 +521,7 @@ fn command(app: &AppHandle, id: &str) {
         }
         "open" => documents::choose(app),
         "project-bar" => crate::settings::toggle_project_bar(app),
+        "project-windows" => crate::settings::set_project_windows(app, !crate::settings::get().project_windows),
         "open-project" => crate::projects::choose(app),
         "switch-project" => {
             if let Some(window) = documents::front(app) {

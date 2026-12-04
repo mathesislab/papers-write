@@ -275,6 +275,63 @@ function criticPieces(state: EditorState, from: number, to: number, out: Piece[]
   for (let i = out.length - 1; i >= 0; i--) if (inNote(out[i])) out.splice(i, 1);
 }
 
+/** A fence of a pandoc div: `::: {.notes}`, `::: small` opening one (its first class), `:::` closing it. */
+const FENCE = /^ {0,3}:{3,}\s*(?:\{[^}]*?\.([\w-]+)[^}]*\}|([\w-]+))?[\s:]*$/;
+/** The kinds of div drawn as such: the speaker notes of slides, smaller text. */
+const DIVS: Record<string, string> = { notes: "cm-lp-notes", small: "cm-lp-small" };
+
+/** The pandoc divs from `from` to `to` (read from the start of the text, for the divs open there): their fences hidden
+ *  unless the cursor is in the div (its fences, or a line between them), the lines of the notes and of the small ones
+ *  drawn so (as the preview draws them). Not inside code blocks: a fence there is code. */
+function divPieces(state: EditorState, from: number, to: number, out: Piece[]) {
+  const doc = state.doc;
+  const tree = syntaxTree(state);
+  // the divs, each its opening line, its closing line (none: open to the end), its kind; to the end of the region
+  type Div = { open: { from: number; to: number }; close?: { from: number; to: number }; kind: string };
+  const divs: Div[] = [];
+  const open: Div[] = [];
+  const last = doc.lineAt(to).number;
+  for (let n = 1; n <= doc.lines && (n <= last || open.length); n++) {
+    const line = doc.line(n);
+    if (!line.text.trimStart().startsWith(":::")) continue;
+    const fence = FENCE.exec(line.text);
+    if (!fence || /Code/.test(tree.resolve(line.from, 1).name)) continue;
+    if (fence[1] || fence[2]) {
+      const div: Div = { open: { from: line.from, to: line.to }, kind: fence[1] ?? fence[2] };
+      divs.push(div);
+      open.push(div);
+    } else {
+      const div = open.pop();
+      if (div) div.close = { from: line.from, to: line.to };
+      if (n > last && !open.length) break;
+    }
+  }
+  for (const div of divs) {
+    const end = div.close?.to ?? doc.length;
+    if (end < from || div.open.from > to) continue;
+    const scope = { from: div.open.from, to: end };
+    for (const fence of [div.open, div.close]) {
+      if (!fence || fence.from < from || fence.from > to) continue;
+      out.push({ type: "line", at: fence.from, cls: "cm-lp-fence" });
+      if (fence.from < fence.to) out.push({ type: "hide", from: fence.from, to: fence.to, scope });
+    }
+  }
+  // the lines between the fences: each with the kinds of the divs it is in
+  const kinds = new Map<number, Set<string>>();
+  for (const div of divs) {
+    const cls = DIVS[div.kind];
+    if (!cls) continue;
+    const first = doc.lineAt(div.open.to).number + 1;
+    const end = div.close ? doc.lineAt(div.close.from).number - 1 : doc.lines;
+    for (let n = Math.max(first, doc.lineAt(from).number); n <= Math.min(end, last); n++) {
+      const at = doc.line(n).from;
+      if (divs.some((d) => d.open.from === at || d.close?.from === at)) continue;
+      (kinds.get(at) ?? kinds.set(at, new Set()).get(at)!).add(cls);
+    }
+  }
+  for (const [at, set] of [...kinds].sort((a, b) => a[0] - b[0])) out.push({ type: "line", at, cls: [...set].join(" ") });
+}
+
 /** What is drawn of the text from `from` to `to` (the blocks apart). */
 export function inlinePieces(state: EditorState, from: number, to: number, analysis: Analysis = analyse(state)): Piece[] {
   const out: Piece[] = [];
@@ -369,6 +426,7 @@ export function inlinePieces(state: EditorState, from: number, to: number, analy
       }
     },
   });
+  divPieces(state, from, to, out);
   criticPieces(state, from, to, out);
   return out;
 }
@@ -469,6 +527,18 @@ class RenderedWidget extends WidgetType {
       // the height known once the image is drawn
       img.onload = () => view.requestMeasure();
       img.src = this.value;
+      // its corner's button: as wide as the editor, beyond the column, or back (a click on the figure itself shows its
+      // source, to edit it)
+      const wide = dom.appendChild(document.createElement("button"));
+      wide.className = "cm-figure-wide-button";
+      wide.textContent = "⤢";
+      wide.title = "Larger or smaller";
+      wide.addEventListener("mousedown", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        dom.classList.toggle("cm-figure-wide");
+        view.requestMeasure();
+      });
       if (what.caption) {
         const caption = dom.appendChild(document.createElement("div"));
         caption.className = "cm-figure-caption";
@@ -481,6 +551,8 @@ class RenderedWidget extends WidgetType {
       dom.className = what.title ? "cm-lp-title" : "cm-lp-front";
       dom.textContent = what.title ?? "Front matter";
     }
+    // a block between the lines: in the column, as the lines' text (editor.ts), not across the whole editor
+    if (this.block) dom.classList.add("cm-in-column");
     if (what.kind === "math" && what.number) {
       const number = dom.appendChild(document.createElement("span"));
       number.className = "cm-lp-eqno";
@@ -667,17 +739,47 @@ const theme = EditorView.baseTheme({
     backgroundSize: "calc(100% + 16px) 100%",
     backgroundPosition: "-8px 0",
   },
+  // a div's fence line, hidden off the cursor: a low line; speaker notes small and muted with a bar, as the preview
+  ".cm-lp-fence": { fontSize: "0.7em", lineHeight: "1.2", color: "var(--muted)" },
+  ".cm-lp-small": { fontSize: "0.85em" },
+  ".cm-lp-notes": {
+    fontSize: "0.85em",
+    color: "var(--muted)",
+    backgroundImage: "linear-gradient(var(--muted), var(--muted))",
+    backgroundRepeat: "no-repeat",
+    backgroundOrigin: "content-box",
+    backgroundSize: "2px 100%",
+    backgroundPosition: "-12px 0",
+  },
   ".cm-lp-code": { background: "rgba(127, 127, 127, 0.14)", borderRadius: "3px" },
   ".cm-lp-link": { color: "var(--accent)" },
   // math as the preview has it: display math centred on a line of its own
+  // outside the readable column (editor.ts), the lines' padding
+  ".cm-in-column": { marginInline: "18px" },
   ".cm-lp-block": { position: "relative", padding: "4px 0", textAlign: "center", overflowX: "auto", cursor: "text" },
   ".cm-lp-eqno": { position: "absolute", right: "0", top: "50%", transform: "translateY(-50%)" },
   ".cm-lp-cite": { color: "var(--md-cite, var(--accent))", cursor: "text" },
   ".cm-lp-block math": { display: "block", margin: "0 auto" },
   ".cm-lp-inline": { cursor: "text" },
   // a figure as wide as the column at most, its caption under it
-  ".cm-figure": { padding: "6px 0 10px", textAlign: "center" },
+  ".cm-figure": { position: "relative", padding: "6px 0 10px", textAlign: "center" },
   ".cm-figure img": { maxWidth: "100%", maxHeight: "60vh", height: "auto", borderRadius: "3px" },
+  ".cm-content > .cm-in-column.cm-figure-wide": { marginInline: "0" },
+  ".cm-figure-wide img": { maxHeight: "none" },
+  ".cm-figure-wide-button": {
+    position: "absolute",
+    top: "10px",
+    right: "4px",
+    font: "14px/1 system-ui, sans-serif",
+    padding: "3px 6px",
+    border: "1px solid var(--border, rgba(127, 127, 127, 0.4))",
+    borderRadius: "4px",
+    background: "var(--bg, #fff)",
+    color: "var(--fg)",
+    opacity: "0",
+    cursor: "pointer",
+  },
+  ".cm-figure:hover .cm-figure-wide-button, .cm-figure-wide .cm-figure-wide-button": { opacity: "0.85" },
   ".cm-figure-caption": { fontSize: "0.85em", color: "var(--muted)", marginTop: "0.4em", textAlign: "left" },
   // the front matter: its title, as the preview's first heading
   ".cm-lp-title": { fontSize: "1.6em", fontWeight: "650", lineHeight: "1.3", padding: "0.2em 0 0.4em", color: "var(--md-heading)", cursor: "text" },

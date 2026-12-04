@@ -189,3 +189,37 @@ test("an element over lines is shown as typed from any of them, and nothing hidd
   assert.deepEqual(hidden(doc), ["*", "*"]);
   assert.deepEqual(hidden("*a\nb|*\n\nend"), []);
 });
+
+test("pandoc divs: fences hidden off the cursor's line, speaker notes and small text drawn so, not in code", () => {
+  const state = md("Text\n\n::: {.notes}\nA note.\n\n::: small\nsmaller\n:::\n:::\n\n```\n::: {.notes}\n```\n|");
+  assert.deepEqual(lineClasses(state).sort((a, b) => (a[0] as number) - (b[0] as number)), [
+    [3, "cm-lp-fence"],
+    [4, "cm-lp-notes"],
+    [5, "cm-lp-notes"],
+    [6, "cm-lp-fence"],
+    [7, "cm-lp-notes cm-lp-small"],
+    [8, "cm-lp-fence"],
+    [9, "cm-lp-fence"],
+    [11, "cm-lp-codeblock"],
+    [12, "cm-lp-codeblock"],
+    [13, "cm-lp-codeblock"],
+  ]);
+  const hidden = hiddenRanges(state).map((s) => state.sliceDoc(s.from, s.to));
+  assert.deepEqual(hidden.filter((h) => h.startsWith(":::")), ["::: {.notes}", "::: small", ":::", ":::"]);
+  // the cursor in a div, on a fence or between them: its fences as typed, the others' hidden
+  for (const doc of ["::: {.notes|}\nA note.\n:::\n\n::: small\nx\n:::\n", "::: {.notes}\nA |note.\n:::\n\n::: small\nx\n:::\n"]) {
+    const on = md(doc);
+    assert.deepEqual(hiddenRanges(on).map((s) => on.sliceDoc(s.from, s.to)), ["::: small", ":::"]);
+  }
+});
+
+test("a figure with attributes of any kind is alone on its line, drawn in place of it; a span's attributes are hidden", () => {
+  const state = md('![](figs/a.png){.nostretch width="1080" style="max-width:none; margin-left:30px;"}\n\n[Left: a map]{.src}\n\nx|');
+  const figure = figuresOf(state)[0];
+  assert.ok(figure?.alone, "the figure is alone on its line");
+  const hidden = hiddenRanges(state).map((s) => state.sliceDoc(s.from, s.to));
+  assert.deepEqual(hidden.slice(1), ["[", "]{.src}"]);
+  // text in braces after a word is no attributes
+  const plain = md("a word {not attributes}\n");
+  assert.deepEqual(hiddenRanges(plain), []);
+});

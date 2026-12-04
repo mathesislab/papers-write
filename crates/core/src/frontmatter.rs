@@ -102,6 +102,68 @@ fn list(text: &str, name: &str) -> Vec<String> {
     names
 }
 
+/// The output formats of the front matter of `text` (Quarto's `format`), in order: `format: pdf` gives one, the keys
+/// under a `format:` of lines (`  revealjs:`, `  pdf: default`) or of a flow mapping (`{html: default, pdf: default}`)
+/// each one. Empty when there is no `format` field.
+pub fn formats(text: &str) -> Vec<String> {
+    let Some(block) = find(text) else {
+        return Vec::new();
+    };
+    let body: Vec<&str> = lines(&text[block.body]).map(|(_, l)| l).collect();
+    let Some(at) = body.iter().position(|l| field_value(l, "format").is_some()) else {
+        return Vec::new();
+    };
+    let value = strip_comment(field_value(body[at], "format").unwrap()).trim();
+    if let Some(flow) = value.strip_prefix('{') {
+        // the keys of a flow mapping, at its first level
+        let (mut depth, mut key, mut keys) = (0, String::new(), Vec::new());
+        let mut in_key = true;
+        for c in flow.chars() {
+            match c {
+                '{' | '[' => depth += 1,
+                '}' | ']' if depth == 0 => break,
+                '}' | ']' => depth -= 1,
+                ':' if depth == 0 && in_key => {
+                    keys.push(scalar(&key));
+                    key.clear();
+                    in_key = false;
+                }
+                ',' if depth == 0 => in_key = true,
+                _ if depth == 0 && in_key => key.push(c),
+                _ => {}
+            }
+        }
+        return keys.into_iter().filter(|k| !k.is_empty()).collect();
+    }
+    if !value.is_empty() {
+        let one = scalar(value);
+        return if one.is_empty() { Vec::new() } else { vec![one] };
+    }
+    // the keys of the lines under it, at the indentation of the first
+    let mut indent = None;
+    let mut names = Vec::new();
+    for line in &body[at + 1..] {
+        let t = line.trim_start();
+        if t.is_empty() || t.starts_with('#') {
+            continue;
+        }
+        let here = line.len() - t.len();
+        if here == 0 {
+            break;
+        }
+        if *indent.get_or_insert(here) != here {
+            continue;
+        }
+        if let Some((key, _)) = t.split_once(':') {
+            let key = scalar(key);
+            if !key.is_empty() {
+                names.push(key);
+            }
+        }
+    }
+    names
+}
+
 /// The value of the first field `name` of the front matter of `text`, at any depth (`format: {pdf: {pdf-engine:
 /// xelatex}}` written as nested lines gives `xelatex` for `pdf-engine`), quotes and a comment off; none when there is
 /// no such field or it has no scalar value on its line.
@@ -350,5 +412,16 @@ mod tests {
         assert_eq!(value(text, "title").as_deref(), Some("A"));
         assert_eq!(value(text, "format"), None);
         assert_eq!(value("pdf-engine: x\n", "pdf-engine"), None);
+    }
+
+    #[test]
+    fn the_output_formats_of_the_front_matter() {
+        assert_eq!(formats("---\nformat: revealjs\n---\n"), ["revealjs"]);
+        assert_eq!(
+            formats("---\ntitle: T\nformat:\n  talk-revealjs:\n    theme: [a, b]\n  pdf: default\nother: 1\n---\n"),
+            ["talk-revealjs", "pdf"]
+        );
+        assert_eq!(formats("---\nformat: {html: default, pdf: {toc: true}}\n---\n"), ["html", "pdf"]);
+        assert!(formats("---\ntitle: T\n---\n").is_empty());
     }
 }

@@ -6,7 +6,7 @@
   // typed, or for untitled text asks where to; Undo, Redo and Symbols… as `edit`. Whether untitled text is blank is
   // told to the backend, which asks before closing a window that has some.
   //
-  // Build, Build and Show PDF and Marked-up PDF… of the Build menu come as `menu` too, to Build (the text is written first).
+  // Build, Build and Show and Marked-up PDF… of the Build menu come as `menu` too, to Build (the text is written first).
   //
   // References… (⇧⌘R) lists the references over the editor (RefList): the document's bibliography and the papers
   // library. What is put in at the cursor as `[@key]` or `\cite{key}` (⌘. comes as `cite-key`, ⌘L) is added to the

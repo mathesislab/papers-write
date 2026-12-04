@@ -68,8 +68,13 @@ them) are proposed upstream; until they are released,
   disk, a build rewriting it, is read again at the same page.
 - Build ▸ Build (⇧⌘B) writes the document and runs `texmark <file> --pdf` in its
   folder, into `build/` beside it (`build/name.tex`, `name.pdf`, `name.log`;
-  Markdown documents, saved; LaTeX below). Build and Show PDF (⌥⇧⌘B) then opens the PDF
-  in a tab, which reloads by itself on each rebuild. The foot of the window
+  Markdown documents, saved; LaTeX below). Build and Show (⌥⇧⌘B) then opens the PDF
+  in a tab, which reloads by itself on each rebuild. A document that can be
+  built to several outputs (a Quarto document's formats under `format:`, a
+  Marp deck's PDF, HTML and PowerPoint) lists them under Output in the Build
+  button's ▾: Build makes the one ticked (the first by default), and Build and
+  Show opens an HTML output in the browser, a PowerPoint or Word file in its
+  app. The foot of the window
   says Build (a click builds), building, built (the time; a click shows the
   PDF) or failed; a failure lists the first errors
   of the LaTeX log (`!` lines with the line of the `.tex`) in a sheet, with
@@ -229,7 +234,7 @@ them) are proposed upstream; until they are released,
   The file is changed key by key: comments and other keys stay. A document
   of the project builds into its `build` folder (relative to the project's
   folder, `build` without; for texmark, latexmk, the marked-up PDF's `diff/`
-  and Build and Show PDF); outside a project, into `build/` beside the
+  and Build and Show); outside a project, into `build/` beside the
   document. A document of a project with `library` searches that (a `.bib`
   path, or a folder that has a papers `.papers/config.json`, relative to the
   project's folder or absolute) instead of the papers library found from its

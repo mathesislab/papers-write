@@ -169,6 +169,15 @@ pub trait Host: Send + Sync + 'static {
     /// The project a file is of.
     fn project_of(&self, app: &AppHandle, file: &Path) -> Option<PathBuf>;
 
+    /// The project a file of no project was pinned to before its tab's pin took it out (to put it back), as the app
+    /// keeps it.
+    fn unpinned_from(&self, _app: &AppHandle, _file: &Path) -> Option<PathBuf> {
+        None
+    }
+
+    /// That, kept (none: forgotten).
+    fn set_unpinned_from(&self, _app: &AppHandle, _file: &Path, _project: Option<&Path>) {}
+
     /// How pages share windows.
     fn windows(&self, app: &AppHandle) -> Windows;
 
@@ -319,6 +328,9 @@ pub struct Tabs {
     /// the pages of no file a tab took the place of, by that tab: closed once it is drawn, so the window never shows
     /// an empty page meanwhile
     retiring: Mutex<HashMap<String, String>>,
+    /// the projects being closed (Close Project): their last tab gone, they leave the window rather than staying with
+    /// no file open
+    closing: Mutex<std::collections::HashSet<PathBuf>>,
 }
 
 impl Tabs {
@@ -350,6 +362,7 @@ impl Tabs {
             committed: Mutex::default(),
             ended: Mutex::default(),
             retiring: Mutex::default(),
+            closing: Mutex::default(),
         }
     }
 }
@@ -375,6 +388,9 @@ pub struct Tab {
     /// the tab in front of its set: brought there, its page shown at once if drawn, else once it is (the page shown
     /// meanwhile says so: its strip marks the tab chosen)
     front: bool,
+    /// a file from outside the project's folder, in its tabs: "pinned" (its pin takes it out, to the loose files);
+    /// one of the loose files taken out of a project: "unpinned" (its pin puts it back); else none
+    pin: Option<&'static str>,
 }
 
 fn host(app: &AppHandle) -> &dyn Host {
@@ -1254,6 +1270,148 @@ fn changed(app: &AppHandle, window: &str) {
     save(app);
 }
 
+/// The pin of a tab (`Tab::pin`): "pinned" for a file from outside the folder of the project whose tabs it is in,
+/// "unpinned" for a loose file that was taken out of a project.
+fn pin_of(app: &AppHandle, page: &str, project: Option<&Path>) -> Option<&'static str> {
+    let file = host(app).path(app, page)?;
+    match project {
+        Some(root) => (host(app).project_of(app, &file).as_deref() != Some(root)).then_some("pinned"),
+        None => host(app).unpinned_from(app, &file).map(|_| "unpinned"),
+    }
+}
+
+/// A tab moved to the tabs of `project` in its window (none: the loose files'), shown there. A project shown in
+/// another window is not joined: a page stays in its window.
+pub fn transfer(app: &AppHandle, page: &str, project: Option<&Path>) -> Result<(), String> {
+    let window_label = window_of(app, page).ok_or("Not a tab")?;
+    if let Some(root) = project
+        && let Some(other) = window_of_project(app, root)
+        && other != window_label
+    {
+        return Err(format!("{} is open in another window: open the file there", root.display()));
+    }
+    let keep = host(app).no_file_page().is_some() && host(app).windows(app) != Windows::PerPage;
+    let moved = with_tabs(app, |w| w.get_mut(&window_label).and_then(|win| win.transfer(page, project, keep)));
+    let Some((removed, replaced)) = moved else {
+        return Ok(());
+    };
+    if let Some(replaced) = replaced {
+        host(app).closed(app, &replaced);
+        app.state::<Tabs>().ready.lock().unwrap().remove(&replaced);
+        if let Some(webview) = app.get_webview(&replaced) {
+            let _ = webview.close();
+        }
+    }
+    if let Some(root) = removed.emptied
+        && let Err(e) = show_no_file(app, &window_label, &root)
+    {
+        eprintln!("{e}");
+    }
+    select(app, page);
+    changed(app, &window_label);
+    // the page's project is another: its bar, sidebar and tools again
+    let _ = app.emit_to(EventTarget::webview(page), "projects-changed", ());
+    Ok(())
+}
+
+/// A tab's pin clicked: a file pinned to a project taken out of it, to the loose files (the project kept, to put it
+/// back); a loose file taken out of a project put back in it.
+pub fn toggle_pin(app: &AppHandle, page: &str) -> Result<(), String> {
+    let file = host(app).path(app, page).ok_or("Not a file")?;
+    let project = project_of_page(app, page);
+    match pin_of(app, page, project.as_deref()) {
+        Some("pinned") => {
+            host(app).set_unpinned_from(app, &file, project.as_deref());
+            transfer(app, page, None)
+        }
+        Some(_) => {
+            let back = host(app).unpinned_from(app, &file).ok_or("No project to put it back in")?;
+            transfer(app, page, Some(&back))?;
+            host(app).set_unpinned_from(app, &file, None);
+            Ok(())
+        }
+        None => Ok(()),
+    }
+}
+
+/// A project being closed (Close Project), or no longer (the closing cancelled): its last tab gone, it leaves its
+/// window. One with no tab left (its page of no file) leaves it now.
+pub fn closing(app: &AppHandle, root: &Path, on: bool) {
+    let state = app.state::<Tabs>();
+    if !on {
+        state.closing.lock().unwrap().remove(root);
+        return;
+    }
+    let no_file = with_tabs(app, |w| {
+        w.values().find_map(|win| win.set_for(Some(root)).filter(|&i| win.sets[i].pages.is_empty()).and_then(|i| win.sets[i].no_file.clone()))
+    });
+    match no_file {
+        Some(page) => remove(app, &page),
+        None => {
+            state.closing.lock().unwrap().insert(root.to_path_buf());
+        }
+    }
+}
+
+/// A project in a window of its own (a tile's Open in New Window). One that is in no window opens in a new one; one
+/// alone in its window, that window comes forward; one beside others leaves their window: its tabs, saved first,
+/// closed there (texts not saved kept as drafts) and opened again as saved in a new window. Pages are not moved
+/// between windows (a PDF's view belongs to its window on macOS).
+pub fn detach_project(app: &AppHandle, root: &Path) -> Result<(), String> {
+    let Some(window) = window_of_project(app, root) else {
+        return show_project(app, root, Target::New);
+    };
+    let (alone, pages) = with_tabs(app, |w| {
+        let win = w.get(&window)?;
+        let set = &win.sets[win.set_for(Some(root))?];
+        Some((win.sets.len() <= 1, set.pages.iter().chain(set.no_file.iter()).cloned().collect::<Vec<_>>()))
+    })
+    .unwrap_or((true, Vec::new()));
+    if alone {
+        if let Some(window) = app.get_window(&window) {
+            let _ = window.set_focus();
+        }
+        return Ok(());
+    }
+    save(app);
+    let state = app.state::<Tabs>();
+    // its saved tabs kept as they are while they close one by one
+    state.restoring.store(true, Ordering::SeqCst);
+    state.closing.lock().unwrap().insert(root.to_path_buf());
+    for page in &pages {
+        remove(app, page);
+    }
+    state.closing.lock().unwrap().remove(root);
+    state.restoring.store(false, Ordering::SeqCst);
+    let made = show_project(app, root, Target::New);
+    save(app);
+    made
+}
+
+/// Whether the window of `page` has loose files (tabs of no project) besides.
+pub fn has_loose(app: &AppHandle, page: &str) -> bool {
+    let Some(window) = window_of(app, page) else { return false };
+    with_tabs(app, |w| w.get(&window).is_some_and(|win| win.sets.iter().any(|s| s.project.is_none() && !s.pages.is_empty())))
+}
+
+/// The loose files of the window in front shown (their tile in the project bar); whether it has some.
+pub fn show_loose(app: &AppHandle) -> bool {
+    let Some(window) = front_window(app) else { return false };
+    let page = with_tabs(app, |w| {
+        let win = w.get_mut(&window)?;
+        let i = win.sets.iter().position(|s| s.project.is_none() && !s.pages.is_empty())?;
+        win.raise(i);
+        win.sets[0].front.clone().or_else(|| win.sets[0].pages.first().cloned())
+    });
+    match page {
+        Some(page) => {
+            select(app, &page);
+            true
+        }
+        None => false,
+    }
+}
+
 /// A tab closed (⌘W, its close button): the app may ask first (`Host::asks_before_closing`); then it goes.
 pub fn close(app: &AppHandle, page: &str) {
     if !host(app).asks_before_closing(app, page) {
@@ -1270,8 +1428,16 @@ pub fn remove(app: &AppHandle, page: &str) {
     let Some(window_label) = window_of(app, page) else {
         return;
     };
-    let keep = host(app).no_file_page().is_some() && host(app).windows(app) != Windows::PerPage;
+    let project = project_of_page(app, page);
+    let closing = project.as_ref().is_some_and(|p| app.state::<Tabs>().closing.lock().unwrap().contains(p));
+    let keep = host(app).no_file_page().is_some() && host(app).windows(app) != Windows::PerPage && !closing;
     let removed = with_tabs(app, |w| w.get_mut(&window_label).map(|win| win.remove(page, keep)));
+    // a project being closed, gone from the window: closed
+    if let Some(root) = project.filter(|_| closing)
+        && window_of_project(app, &root).is_none()
+    {
+        app.state::<Tabs>().closing.lock().unwrap().remove(&root);
+    }
     let Some(removed) = removed else {
         return;
     };
@@ -1682,8 +1848,10 @@ pub mod commands {
     #[tauri::command]
     pub fn tab_strip(page: Webview) -> Vec<Tab> {
         let app = page.app_handle();
-        let (pages, front) = with_tabs(app, |w| {
-            w.values().find_map(|win| win.set_of(page.label()).map(|i| (win.sets[i].pages.clone(), win.sets[i].front.clone())))
+        let (pages, front, project) = with_tabs(app, |w| {
+            w.values().find_map(|win| {
+                win.set_of(page.label()).map(|i| (win.sets[i].pages.clone(), win.sets[i].front.clone(), win.sets[i].project.clone()))
+            })
         })
         .unwrap_or_default();
         pages
@@ -1693,10 +1861,12 @@ pub mod commands {
                 path: host(app).path(app, &label).map(|p| p.display().to_string()),
                 edited: host(app).edited(app, &label),
                 front: front.as_deref() == Some(label.as_str()),
+                pin: super::pin_of(app, &label, project.as_deref()),
                 label,
             })
             .collect()
     }
+
 
     /// A tab chosen.
     #[tauri::command]

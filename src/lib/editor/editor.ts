@@ -28,7 +28,6 @@ import {
 import { tags } from "@lezer/highlight";
 import { acceptCompletion, completion } from "./completion";
 import { literalAt, type Literal } from "./context";
-import { difference } from "./difference";
 import { diagnostics } from "./diagnostics";
 import { finding } from "./find";
 import { hover } from "./hover";
@@ -38,6 +37,7 @@ import { spelling } from "./spelling";
 import { sections } from "./sections";
 import { DEFAULTS, latex, typed, type Rule } from "./symbols";
 import type { Completion, Diagnostics, EditorFont, HoverSources, Indent, Spelling } from "./types";
+import { fileChange } from "./review/held.ts";
 
 const style = HighlightStyle.define([
   { tag: tags.heading, fontWeight: "650", color: "var(--md-heading)" },
@@ -532,9 +532,9 @@ export function makeEditor(parent: HTMLElement, text: string, changed: (text: st
 /** The text replaced by `text` (read again from the file), not to be undone into: only the part that differs, so
  *  that the cursor and the history of what was typed elsewhere stay where they were. */
 export function replaceText(view: EditorView, text: string) {
-  const change = difference(view.state.doc.toString(), text);
-  if (change.from === change.to && !change.insert) return;
-  view.dispatch({ changes: change, annotations: Transaction.addToHistory.of(false) });
+  // the file's text: the user's suggestions held in the editor's (review/held.ts) are kept where the change is not
+  const change = fileChange(view.state, text);
+  if (change) view.dispatch({ changes: change, annotations: Transaction.addToHistory.of(false) });
 }
 
 /** The words of a text. */

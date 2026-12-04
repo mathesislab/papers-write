@@ -2,7 +2,7 @@
   // The tabs of this page's set in its window (papers-tabs, crates/tabs), drawn by TabStrip: asked on `tabs-changed`
   // and when the window gets the focus; a tab chosen is `select_tab`, one closed `close_tab` (the app may ask first),
   // one dragged to another place `move_tab`.
-  // An app's control on a tab (`extra`) as TabStrip's; `least` the fewest tabs that show a strip.
+  // An app's control on a tab (`extra`) as TabStrip's.
 
   import { invoke } from "@tauri-apps/api/core";
   import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -11,7 +11,7 @@
 
   type Tab = { label: string; title: string; path: string | null; edited: boolean };
 
-  let { least = 2, extra }: { least?: number; extra?: Snippet<[TabItem]> } = $props();
+  let { extra }: { extra?: Snippet<[TabItem]> } = $props();
 
   const me = getCurrentWebview().label;
   let tabs = $state.raw<TabItem[]>([]);
@@ -50,7 +50,6 @@
 <TabStrip
   {tabs}
   front={me}
-  {least}
   {extra}
   onselect={(label) => invoke("select_tab", { label })}
   onclose={(label) => invoke("close_tab", { label })}

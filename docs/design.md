@@ -172,7 +172,7 @@ One app later is then a matter of windows, not code.
   elsewhere) the same for the projects of the bar and the recent ones. Open…
   starts in the project's folder.
 - Outside macOS the menus are as GNOME's apps have them: no menu of the app's
-  name, Quit in File, Preferences in Edit, About in Help.
+  name, Quit and Settings… in File, About in Help.
 - A file alone already has most of it: its front matter says the
   bibliography and the journal, the papers library is found as papers-review
   finds it, the preview and the build work.
@@ -533,7 +533,7 @@ text both show; accepting one leaves the other outdated, to be dealt with.
 ### In the text, as CriticMarkup (an option)
 
 A project may keep its suggestions in the text itself (`review = "in-file"`,
-chosen in Project Info or the mode control's menu), for writers whose tools
+chosen in Project Settings or the mode control's menu), for writers whose tools
 read CriticMarkup (texmark renders it with the LaTeX `changes` package). The
 review's notes stay the default; suggestions are not moved between the two
 (Export as CriticMarkup… and Import Review… do that).

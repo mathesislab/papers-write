@@ -132,7 +132,7 @@ pub struct Settings {
     /// look for updates at start and twice a day; they are installed only when asked
     pub check_updates: bool,
     /// the tabs not shown for this long have their page unloaded (minutes; 0: never), and at most this many keep
-    /// theirs, the most recently shown (Preferences ▸ Window): a tab comes back as it was when shown again
+    /// theirs, the most recently shown (Settings ▸ Window): a tab comes back as it was when shown again
     pub unload_after: u32,
     pub loaded_tabs: u32,
     /// the most memory the app takes (GB; 0: no limit), its pages' processes with it: beyond, the least recently

@@ -86,7 +86,7 @@ them) are proposed upstream; until they are released,
   `/opt/homebrew/Caskroom/miniforge/base/bin` or `~/.local/bin` (`pip install
   texmark`); the LaTeX engine in `/Library/TeX/texbin`.
 - Quarto builds instead of texmark a `.qmd`, and the Markdown of a project whose
-  `write.toml` says `engine = "quarto"` (Project Info ▸ Build with): `quarto
+  `write.toml` says `engine = "quarto"` (Project Settings ▸ Build with): `quarto
   render <file> --to pdf --output-dir build -M keep-tex:true -M
   latex-auto-install:false` in its folder, so a build never installs or updates
   TeX packages. Quarto writes `name.tex` (and, when LaTeX fails, `name.log`)
@@ -219,9 +219,9 @@ them) are proposed upstream; until they are released,
   project's colour at the top). A click on a tile switches the window to that
   project (its tabs as left, else its main document), or brings forward the
   window that shows it; on the current project's tile it shows or hides the
-  sidebar; a right-click: Open Project Folder in Finder, Project Info…,
+  sidebar; a right-click: Open Project Folder in Finder, Project Settings…,
   Close Project (its tabs closed and its tile out of the bar; File ▸ Open Recent
-  opens it again on the same tabs); `+` is Open Project…. File ▸ Project Info… (⇧⌘I) is a card
+  opens it again on the same tabs); `+` is Open Project…. File ▸ Project Settings… (⇧⌘I) is a card
   of the fields of `write.toml`, written on Done (Esc drops it). The bar and
   the projects opened last are kept in the app's `state.json`.
 
@@ -282,7 +282,7 @@ them) are proposed upstream; until they are released,
 - View ▸ Show Notes (⌥⌘N) shows the project's notes in the preview's place:
   beside the text, or in a tab of their own as View ▸ Panes says (from that
   tab, ⌥⌘N goes back to the text). They are one Markdown file of the
-  project, `notes.md` unless Project Info names another (`notes` in
+  project, `notes.md` unless Project Settings names another (`notes` in
   write.toml), made the first time. The file's name at the top of the pane
   renames it, chooses another file or opens it in a tab. View ▸ Add Note
   Here (⌥⇧⌘N), in a text or a PDF, starts a line at the end of the notes with

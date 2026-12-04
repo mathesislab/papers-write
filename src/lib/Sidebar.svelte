@@ -48,7 +48,7 @@
     onsay: (what: string) => void;
     /** the sidebar hidden (× of the search) */
     onclose: () => void;
-    /** the project's info (Project Info…): the folder is a project's, its line of what was found and ⚙ shown */
+    /** the project's info (Project Settings…): the folder is a project's, its line of what was found and ⚙ shown */
     oninfo?: () => void;
     /** the window's loose files (tabs of no project) shown: said at the top, the folder that of the file in front */
     loose?: boolean;
@@ -197,7 +197,7 @@
     {#each TABS as [id, name] (id)}
       <button role="tab" aria-selected={tab === id} class:on={tab === id} onclick={() => (id === "search" ? find() : (tab = id))}>{name}</button>
     {/each}
-    {#if oninfo}<button class="close" onclick={oninfo} title="Project Info…: its settings, and what was found in its folder" aria-label="Project Info">⚙</button>{/if}
+    {#if oninfo}<button class="close" onclick={oninfo} title="Project Settings…: its settings, and what was found in its folder" aria-label="Project Settings">⚙</button>{/if}
     <!-- the sidebar hidden, as View ▸ Show Sidebar and a click on the project's tile do -->
     <button class="close" onclick={onclose} title="Hide Sidebar" aria-label="Hide Sidebar">×</button>
   </div>
@@ -206,7 +206,7 @@
   {:else if oninfo && tab === "files"}
     {@const line = foundLine(found)}
     <!-- what the folder says of itself, a click to see it all and change it -->
-    <button class="found" onclick={oninfo} title="Found in the folder (Project Info… to see and change it)">{line || "A folder"}</button>
+    <button class="found" onclick={oninfo} title="Found in the folder (Project Settings… to see and change it)">{line || "A folder"}</button>
   {/if}
   <div class="body" class:hidden={tab !== "files"}>
     {#if trashing}

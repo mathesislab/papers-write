@@ -1,6 +1,6 @@
 //! The projects (`write_core::project`): File ▸ Open Project… (a folder: with `write.toml` it joins the project bar
 //! and its main document opens; without, the window in front asks for what to write in one), the project bar of a
-//! project's documents (a tile per project, the main document's words and its open suggestions), Project Info….
+//! project's documents (a tile per project, the main document's words and its open suggestions), Project Settings….
 //! The bar and the recent projects are kept in the app's data folder (`state.rs`). A change to them or to a
 //! `write.toml` goes to every window as `projects-changed`.
 
@@ -334,7 +334,7 @@ pub fn closed(app: &AppHandle, root: &Path) {
 }
 
 /// A project's colour: as `write.toml` says; a folder opened without one, a colour of its path (the same each time,
-/// nothing written: Project Info's Done writes it).
+/// nothing written: Project Settings's Done writes it).
 fn colour_of(project: &Project) -> Colour {
     if let Some(colour) = project.manifest.colour {
         return colour;
@@ -484,7 +484,7 @@ pub fn choose(app: &AppHandle) {
     });
 }
 
-/// A file of a project chosen for Project Info: its library (`library`: a `.bib` file) or its notes (`notes`: a
+/// A file of a project chosen for Project Settings: its library (`library`: a `.bib` file) or its notes (`notes`: a
 /// Markdown file), by its path relative to the project's folder when it is inside it; none when the dialog was
 /// cancelled.
 #[tauri::command]
@@ -565,7 +565,7 @@ pub fn toggle_tools(app: &AppHandle, build: bool) {
 }
 
 /// What the folder of a project says of itself (write_core::detect), read off the main thread: the sidebar's line of
-/// what was found, Project Info's list.
+/// what was found, Project Settings's list.
 #[tauri::command]
 pub async fn project_found(root: String) -> Vec<write_core::detect::Found> {
     tauri::async_runtime::spawn_blocking(move || write_core::detect::detect(Path::new(&root))).await.unwrap_or_default()

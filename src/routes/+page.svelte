@@ -1341,7 +1341,7 @@
       listen("preview-labels", () => void refresh()),
       listen("opened", ask),
       listen("save-and-close", saveAndClose),
-      // the project's write.toml changed (Project Info): the suggestions may be kept elsewhere now, or it is notes now
+      // the project's write.toml changed (Project Settings): the suggestions may be kept elsewhere now, or it is notes now
       listen("projects-changed", () => (askStore(), void askNotes())),
       listen("tools-changed", () => void askNotes()),
       // a draft of this file kept by another of its editors (the notes, beside another text): taken here too

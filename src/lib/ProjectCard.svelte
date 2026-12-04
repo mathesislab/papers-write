@@ -1,6 +1,6 @@
 <script lang="ts">
   // The card of a project over the top of the window, like a macOS sheet (papers-review's info card and card of a
-  // new project, in one). A folder with write.toml: Project Info, its name, short name (the tile of the project
+  // new project, in one). A folder with write.toml: Project Settings, its name, short name (the tile of the project
   // bar), colour, main document, build folder, what builds the Markdown (texmark or Quarto) and library, and the
   // folder; written on Done, dropped on Cancel or Esc.
   // A folder without: New project, the name, short name, colour and main document (a Markdown or LaTeX file of the
@@ -196,7 +196,7 @@
 <svelte:window onkeydown={(e) => e.key === "Escape" && card?.defined && cancel()} />
 
 <div class="scrim" role="presentation" {@attach overPage}></div>
-<form class="card" aria-label={fresh ? "New project" : "Project Info"} onsubmit={(e) => (e.preventDefault(), submit())}>
+<form class="card" aria-label={fresh ? "New project" : "Project Settings"} onsubmit={(e) => (e.preventDefault(), submit())}>
   {#if fresh}<h2>New project</h2>{/if}
   {#if card}
     <div class="grid">

@@ -1,5 +1,5 @@
 //! The menu bar. New, Open…, Open Recent (the projects opened before), Open Project…, Save, Close, Build and PDF are the app's (Build to the page of the window in front, as `menu`; PDF to a PDF's page, as `pdf`); Undo, Redo, Symbols…, References… and Check Citations… go to the editor of the window in
-//! front (event `edit`, the id of the item), File ▸ Exchange to its page (event `exchange`), Cite as [@key] to the list of references (event `cite-key`), Project Info… to its page (event `project-info`), and Save to its page (event `menu`).
+//! front (event `edit`, the id of the item), File ▸ Exchange to its page (event `exchange`), Cite as [@key] to the list of references (event `cite-key`), Project Settings… to its page (event `project-info`), and Save to its page (event `menu`).
 //! The Review menu goes to the page of the window in front as `review-menu` with the id of the item, the Git menu as `git-menu`, the Format menu as `format` with the format (`bold`, `heading`, …).
 //! Edit ▸ Find goes to the page in front as `find` (the text's bar, a PDF's search, the sidebar's search of the
 //! project); View ▸ Show Preview, Show Sidebar and Show Outline as `preview`, `sidebar` and `outline`; the Go menu as
@@ -107,7 +107,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
             &item("print", "Print…", None)?,
             &separator()?,
             // ⌘I is Italic
-            &item("project-info", "Project Info…", Some("Shift+CmdOrCtrl+I"))?,
+            &item("project-info", "Project Settings…", Some("Shift+CmdOrCtrl+I"))?,
             &separator()?,
             &exchange,
         ],
@@ -157,7 +157,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
             // a line in the project's notes, dated, linked to the cursor's place (View ▸ Show Notes shows them)
             &item("note-here", "Add Note Here", Some("Alt+Shift+CmdOrCtrl+N"))?,
             &separator()?,
-            // the selection or the paragraph read, or the reading stopped (the command of Preferences ▸ Read Aloud;
+            // the selection or the paragraph read, or the reading stopped (the command of Settings ▸ Read Aloud;
             // none set: off); macOS's own key for speaking there
             &MenuItem::with_id(
                 app,
@@ -473,12 +473,13 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     if cfg!(target_os = "macos") {
         return Menu::with_items(app, &[&app_menu, &file, &edit, &format, &view, &go, &review, &git, &build, &pdf, &window]);
     }
-    // elsewhere, as GNOME's and Windows' apps have them: no menu of the app's name (macOS's), Quit at the end of
-    // File, Preferences at the end of Edit, About and the updates in Help; Services, Hide and Show All are macOS's
+    // elsewhere: no menu of the app's name (macOS's); Settings… in File, under Project Settings… (the app's and the
+    // project's, side by side, as VS Code has its settings in File), Quit at the end of File, About and the updates in
+    // Help; Services, Hide and Show All are macOS's
+    let at = file.items()?.iter().position(|i| i.id() == "project-info").map_or(0, |i| i + 1);
+    file.insert(&item("settings", "Settings…", Some("CmdOrCtrl+,"))?, at)?;
     file.append(&separator()?)?;
     file.append(&item("quit", "Quit", Some("CmdOrCtrl+Q"))?)?;
-    edit.append(&separator()?)?;
-    edit.append(&item("settings", "Preferences…", Some("CmdOrCtrl+,"))?)?;
     let help = Submenu::with_items(
         app,
         "Help",

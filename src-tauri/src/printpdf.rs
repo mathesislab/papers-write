@@ -39,6 +39,8 @@ mod gtk_unix_print {
 /// What came of the dialog: printed (sent), cancelled, or the printer chosen takes no PDF (the page's own way then).
 #[derive(serde::Serialize)]
 #[serde(rename_all = "lowercase")]
+// printed and cancelled come of GTK's dialog: Linux only
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub enum Printed {
     Sent,
     Cancelled,

@@ -124,15 +124,62 @@
     };
   });
 
+  /** what is looked for in all the tabs: the rows whose label or hint has it, shown together (a section whose title
+   *  has it, all its rows) */
+  let query = $state("");
+  let search = $state<HTMLInputElement>();
+  let panels = $state<HTMLElement>();
+  const searching = $derived(query.trim().length > 0);
+  /** a row found for the search */
+  let matched = $state(true);
+  $effect(() => {
+    const q = query.trim().toLowerCase();
+    if (!panels || !settings) return;
+    const has = (el: Element | null | undefined) => (el?.textContent ?? "").toLowerCase().includes(q);
+    let anywhere = false;
+    for (const panel of panels.querySelectorAll<HTMLElement>(".panel")) {
+      let any = false;
+      for (const section of panel.querySelectorAll<HTMLElement>("section")) {
+        const titled = has(section.querySelector("h2"));
+        const rows = [...section.querySelectorAll<HTMLElement>(".row")];
+        let shown = 0;
+        for (const row of rows) {
+          const hit = !q || titled || has(row);
+          row.classList.toggle("unmatched", !hit);
+          if (hit) shown++;
+        }
+        const hit = !q || titled || shown > 0 || (rows.length === 0 && has(section));
+        section.classList.toggle("unmatched", !hit);
+        any ||= hit;
+      }
+      panel.classList.toggle("matched", !!q && any);
+      anywhere ||= any;
+    }
+    matched = !q || anywhere;
+  });
+
   /** ⌘1…⌘4 show a tab. Esc with no field in focus closes the window (a field gives up the focus first). */
   function key(e: KeyboardEvent) {
+    // ⌘F: the search
+    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "f") {
+      e.preventDefault();
+      search?.focus();
+      search?.select();
+      return;
+    }
     const n = e.metaKey && !e.shiftKey && !e.altKey && !e.ctrlKey ? Number(e.code.replace("Digit", "")) : NaN;
     if (n >= 1 && n <= TABS.length) {
       e.preventDefault();
       tab = TABS[n - 1].id;
+      query = "";
       return;
     }
     if (e.key !== "Escape") return;
+    // the search emptied first
+    if (searching && document.activeElement === search) {
+      query = "";
+      return;
+    }
     const field = document.activeElement;
     if (field instanceof HTMLElement && field !== document.body) field.blur();
     else getCurrentWindow().close();
@@ -150,14 +197,17 @@
           id="tab-{t.id}"
           aria-selected={tab === t.id}
           aria-controls="panel-{t.id}"
-          class:on={tab === t.id}
+          class:on={!searching && tab === t.id}
           title={keyNames(`⌘${i + 1}`)}
-          onclick={() => (tab = t.id)}>{t.name}</button
+          onclick={() => ((tab = t.id), (query = ""))}>{t.name}</button
         >
       {/each}
+      <input class="search" type="search" placeholder="Search" aria-label="Search the settings" title={keyNames("⌘F")} bind:this={search} bind:value={query} />
     </div>
 
-    <div class="panel" role="tabpanel" id="panel-editor" aria-labelledby="tab-editor" hidden={tab !== "editor"}>
+    <div class="panels" class:searching bind:this={panels}>
+
+    <div class="panel" role="tabpanel" id="panel-editor" aria-labelledby="tab-editor" hidden={!searching && tab !== "editor"}>
       <section>
         <h2>Editor</h2>
         <label class="row">
@@ -294,7 +344,7 @@
       </section>
     </div>
 
-    <div class="panel" role="tabpanel" id="panel-review" aria-labelledby="tab-review" hidden={tab !== "review"}>
+    <div class="panel" role="tabpanel" id="panel-review" aria-labelledby="tab-review" hidden={!searching && tab !== "review"}>
       <section>
         <h2>You in the review</h2>
         <label class="row">
@@ -350,7 +400,7 @@
       </section>
     </div>
 
-    <div class="panel" role="tabpanel" id="panel-build" aria-labelledby="tab-build" hidden={tab !== "build"}>
+    <div class="panel" role="tabpanel" id="panel-build" aria-labelledby="tab-build" hidden={!searching && tab !== "build"}>
       <section>
         <h2>Tools</h2>
         <p class="intro">Empty: the tool is found on PATH, else in the usual folders (Homebrew, conda, MacTeX).</p>
@@ -380,7 +430,7 @@
       </section>
     </div>
 
-    <div class="panel" role="tabpanel" id="panel-read-aloud" aria-labelledby="tab-read-aloud" hidden={tab !== "read-aloud"}>
+    <div class="panel" role="tabpanel" id="panel-read-aloud" aria-labelledby="tab-read-aloud" hidden={!searching && tab !== "read-aloud"}>
       <section>
         <h2>Read Aloud</h2>
         <label class="row">
@@ -407,7 +457,7 @@
       </section>
     </div>
 
-    <div class="panel" role="tabpanel" id="panel-window" aria-labelledby="tab-window" hidden={tab !== "window"}>
+    <div class="panel" role="tabpanel" id="panel-window" aria-labelledby="tab-window" hidden={!searching && tab !== "window"}>
       <section>
         <h2>Window</h2>
         <label class="row">
@@ -482,7 +532,7 @@
         <label class="row">
           <span>
             <span class="label">Project bar</span>
-            <span class="hint">The projects at the left of the windows. On hover: hidden till the pointer comes to the window's left edge (View ▸ Show Project Bar on Hover)</span>
+            <span class="hint">The projects at the left of the windows (with the projects in one window). On hover: hidden till the pointer comes to the window's left edge; also in the View menu, and the bar's own pin</span>
           </span>
           <select bind:value={settings.project_bar} disabled={settings.project_windows} onchange={save}>
             <option value="shown">Always shown</option>
@@ -493,7 +543,7 @@
       </section>
     </div>
 
-    <div class="panel" role="tabpanel" id="panel-updates" aria-labelledby="tab-updates" hidden={tab !== "updates"}>
+    <div class="panel" role="tabpanel" id="panel-updates" aria-labelledby="tab-updates" hidden={!searching && tab !== "updates"}>
       <section>
         <h2>Updates</h2>
         <div class="row">
@@ -523,6 +573,8 @@
           <input type="checkbox" class="switch" bind:checked={settings.check_updates} onchange={save} />
         </label>
       </section>
+    </div>
+    {#if searching && !matched}<p class="none">No setting has “{query.trim()}”.</p>{/if}
     </div>
 
     <footer>Changes apply at once.</footer>
@@ -593,6 +645,39 @@
   }
   .panel[hidden] {
     display: none;
+  }
+  /* the tabs' panels; searching, all those with a row found, one after the other, scrolled together */
+  .panels {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .panels.searching {
+    overflow-y: auto;
+  }
+  .panels.searching .panel {
+    flex: none;
+    overflow: visible;
+  }
+  .panels.searching .panel:not(.matched),
+  .panels :global(.unmatched) {
+    display: none;
+  }
+  .none {
+    margin: 24px;
+    text-align: center;
+    color: var(--muted);
+  }
+  .search {
+    margin-left: 12px;
+    width: 10em;
+    padding: 3px 8px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--bg);
+    color: var(--fg);
+    font: inherit;
   }
 
   footer {

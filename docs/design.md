@@ -182,8 +182,8 @@ One app later is then a matter of windows, not code.
   file opened from inside a project's folder (or below) belongs to it, and
   opens in its tabs. A window shows one project at a time, as in
   papers-review: a tile switches it to that project (its tabs as left, or as
-  saved, else its main document), Open in New Window gives a project a window
-  of its own. The other projects' tabs stay alive, hidden. Each project's tabs
+  saved, else its main document). With Settings ▸ Window ▸ Each project in its
+  own window, there is no bar: each project has a window. The other projects' tabs stay alive, hidden. Each project's tabs
   and the windows open as the app quits are kept in `state.json` and opened
   again at the next start. The sidebar is the project's, the same in all its
   tabs and kept (shown, its width, its tab); so are the folders open in its

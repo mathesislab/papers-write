@@ -303,14 +303,6 @@ pub fn switch_project(app: AppHandle, root: String) -> Result<(), String> {
     crate::tabs::show_project(&app, &project.root, crate::tabs::Target::Front)
 }
 
-/// A tile's Open in New Window: the project in a window of its own (the one that shows it, if one does).
-#[tauri::command]
-pub fn open_project_in_new_window(app: AppHandle, root: String) -> Result<(), String> {
-    let project = Project::read(Path::new(&root)).map_err(|e| e.to_string())?;
-    with_saved(&app, |saved| saved.opened(&project.root));
-    crate::tabs::detach_project(&app, &project.root)
-}
-
 /// A project's tile dragged to place `to` in the bar.
 #[tauri::command]
 pub fn move_in_bar(app: AppHandle, root: String, to: usize) {

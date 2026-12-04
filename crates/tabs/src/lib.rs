@@ -2,8 +2,7 @@
 //! per tab, as children filling it. A window shows one project at a time: its pages are grouped in sets, one per
 //! project, the one shown first; the page of the tab in front of it is above the others, which stay behind it,
 //! alive and drawn (text, undo, scroll and find stay). A project's tile switches the window to that project (its tabs as left, or as saved, else
-//! what the app opens it with), or brings forward the window that shows it; Open in New Window gives it a window of
-//! its own. A file opens in its project's set, the window switched to it; a file outside any project in the set
+//! what the app opens it with), or brings forward the window that shows it. A file opens in its project's set, the window switched to it; a file outside any project in the set
 //! shown in front. When the app says so (`Host::windows`), each project, or each page, has a window of its own.
 //!
 //! What a project's tabs are (its files, the one in front) is saved as they change, and so are the windows and their
@@ -1452,22 +1451,6 @@ pub fn closing(app: &AppHandle, root: &Path, on: bool) {
     }
 }
 
-/// A project in a window of its own (a tile's Open in New Window). One that is in no window opens in a new one; one
-/// alone in its window, that window comes forward; one beside others leaves their window (`move_project`).
-pub fn detach_project(app: &AppHandle, root: &Path) -> Result<(), String> {
-    let Some(window) = window_of_project(app, root) else {
-        return show_project(app, root, Target::New);
-    };
-    let alone = with_tabs(app, |w| w.get(&window).is_none_or(|win| win.sets.len() <= 1));
-    if alone {
-        if let Some(window) = app.get_window(&window) {
-            let _ = window.set_focus();
-        }
-        return Ok(());
-    }
-    move_project(app, root, Target::New)
-}
-
 /// A project moved to another window (`into`: a new one, or that one): its tabs, saved first, closed where they are
 /// (what is kept of a file as the app quits kept: texts not saved as drafts, the undo history) and opened again as
 /// saved there. Pages are not moved between windows (a PDF's view belongs to its window on macOS).
@@ -1831,7 +1814,7 @@ pub enum Target {
     Window(String),
 }
 
-/// A project shown (a tile clicked, Open Project…, Open in New Window): the window that holds it brought forward and
+/// A project shown (a tile clicked, Open Project…): the window that holds it brought forward and
 /// switched to it; else the window `into` switched to it, its tabs as saved, else what it opens with.
 pub fn show_project(app: &AppHandle, root: &Path, into: Target) -> Result<(), String> {
     if let Some(window) = window_of_project(app, root) {

@@ -271,7 +271,6 @@ pub fn run() {
             notes::take_notes_line,
             notes::open_place,
             projects::switch_project,
-            projects::open_project_in_new_window,
             projects::move_in_bar,
             projects::project_card,
             projects::set_project_info,

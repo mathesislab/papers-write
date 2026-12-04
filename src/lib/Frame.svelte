@@ -191,7 +191,6 @@
     // the loose files' tile: nothing of a project's
     if (!root) return;
     const items = await Promise.all([
-      MenuItem.new({ text: "Open in New Window", action: () => void invoke("open_project_in_new_window", { root }).catch((e) => onproblem(String(e))) }),
       MenuItem.new({ text: OPEN_FOLDER, action: () => void invoke("reveal", { path: root }).catch((e) => onproblem(String(e))) }),
       MenuItem.new({ text: "Project Info…", action: () => (carding = root) }),
       MenuItem.new({ text: "Close Project", action: () => void invoke("close_project", { root }) }),

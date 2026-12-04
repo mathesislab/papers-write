@@ -386,6 +386,11 @@ pub fn confirm_quit(app: &AppHandle) -> bool {
     true
 }
 
+/// Whether the page is a document with no file yet (untitled): nothing of it is on disk, its tab starred.
+pub fn is_untitled(app: &AppHandle, page: &str) -> bool {
+    app.state::<Documents>().paths.lock().unwrap().get(page).is_some_and(|p| p.is_none())
+}
+
 /// Whether the page holds untitled text that was never saved.
 fn unsaved(app: &AppHandle, page: &str) -> bool {
     let state = app.state::<Documents>();

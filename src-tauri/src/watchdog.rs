@@ -12,6 +12,7 @@ use tauri::AppHandle;
 /// How long the main thread may not answer before it is said to be held.
 const HELD: Duration = Duration::from_secs(5);
 /// How long gdb may hold the app stopped to read its stacks.
+#[cfg(target_os = "linux")]
 const GDB_TIME: Duration = Duration::from_secs(20);
 
 pub fn start(app: &AppHandle) {

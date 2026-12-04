@@ -203,6 +203,8 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
                 // the project's notes, as the preview and the PDF are shown (notes.rs)
                 &item("notes-pane", "Show Notes", Some("Alt+CmdOrCtrl+N"))?,
                 &item("note-here", "Add Note Here", Some("Alt+Shift+CmdOrCtrl+N"))?,
+                // the text drawn as its preview but where the cursor is (Settings ▸ Editor, the toolbar's M↓), ticked when on
+                &CheckMenuItem::with_id(app, "figures-inline", "Live Preview", true, crate::settings::get().inline_figures, None::<&str>)?,
                 // the text's preview and PDF beside it, or in tabs of their own (a small screen: panetabs.rs), or so only
                 // while the window is narrow; the one chosen checked by the page (`view_shown`)
                 &Submenu::with_items(
@@ -226,7 +228,6 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
                     crate::settings::get().project_bar == crate::settings::ProjectBar::Hover,
                     None::<&str>,
                 )?,
-                &item("figures-inline", "Live Preview", None)?,
                 &separator()?,
                 &item("text-wider", "Text Width +", None)?,
                 &item("text-narrower", "Text Width −", None)?,
@@ -252,6 +253,8 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
                 // the project's notes, as the preview and the PDF are shown (notes.rs)
                 &item("notes-pane", "Show Notes", Some("Alt+CmdOrCtrl+N"))?,
                 &item("note-here", "Add Note Here", Some("Alt+Shift+CmdOrCtrl+N"))?,
+                // the text drawn as its preview but where the cursor is (Settings ▸ Editor, the toolbar's M↓), ticked when on
+                &CheckMenuItem::with_id(app, "figures-inline", "Live Preview", true, crate::settings::get().inline_figures, None::<&str>)?,
                 // the text's preview and PDF beside it, or in tabs of their own (a small screen: panetabs.rs), or so only
                 // while the window is narrow; the one chosen checked by the page (`view_shown`)
                 &Submenu::with_items(
@@ -298,8 +301,6 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
                         &item("text-wider", "Wider", None)?,
                         &item("text-narrower", "Narrower", None)?,
                         &item("text-full", "Full Width", None)?,
-                        &separator()?,
-                        &item("figures-inline", "Live Preview", None)?,
                     ],
                 )?,
                 &Submenu::with_items(

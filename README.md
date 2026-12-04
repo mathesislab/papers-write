@@ -280,7 +280,8 @@ them) are proposed upstream; until they are released,
   the date and a link to the place: `[discussion.md:35](discussion.md#L35)`,
   `[synopsis.pdf p. 12](build/synopsis.pdf#page=12)`. A ⌘-click on such a link
   opens the file at that line or page.
-- View ▸ Live Preview (also Settings ▸ Editor; it was "Figures in the text"):
+- View ▸ Live Preview, ticked when on (also the M↓ button of the toolbar, and
+  Settings ▸ Editor; it was "Figures in the text"):
   the Markdown shown as the preview has it, but on the lines the cursor or
   the selection is on, which are as typed. Headings at the preview's sizes
   with their section numbers, quotes with a bar at the left, code on a shade;

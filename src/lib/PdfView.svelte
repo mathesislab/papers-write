@@ -15,8 +15,6 @@
   let { path, page = 1, covered = false, onpage, onhistory, onopen, onoutline, onsource, menuItem = null }: PdfViewProps = $props();
 
   let area: HTMLDivElement;
-  /** the PDF is open: its view follows the area */
-  let opened = false;
   // names this view for `cover` and `close`: the PDF read again has a view made anew while the old one goes
   const id = crypto.randomUUID();
   let error = $state("");
@@ -142,9 +140,10 @@
     return { ...f, x: left, width: f.x + f.width - left };
   }
 
-  /** The view moved to the area as it is now. */
+  /** The view moved to the area as it is when the command's turn comes. Queued after `open` like every command, so a
+   *  change of the area while the PDF opens (the project bar or the sidebar drawn) still reaches its view. */
   function refit() {
-    if (opened) send(() => pdfkit.setFrame(frame()));
+    send(() => pdfkit.setFrame(frame()));
   }
 
   // the bar slid in or out
@@ -172,7 +171,6 @@
     // the clicks are the page's: ⌘-click to the source, the menu of pdfMenu
     send(() => pdfkit.open(id, shown, page, frame(), hidden, true))
       .then(({ count, outline }) => {
-        opened = true;
         onopen(count);
         tellOutline(outline);
       })

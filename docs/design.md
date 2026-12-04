@@ -135,7 +135,11 @@ One app later is then a matter of windows, not code.
   `tabs.rs` here). The pages draw the strip of tabs themselves (Tabs and
   TabStrip of papers-write/project, shared with papers-review). A tab's page is
   shown once it says it is drawn, the page before staying in view till then,
-  so no tab shows an empty page. Every tab of a project, a text, a PDF or a
+  so no tab shows an empty page. A single tab shows in the strip too, to be
+  closed. A project whose last tab is closed, or that has nothing to open with
+  (no main document), stays with no file open: a page of its frame without a
+  text (papers-tabs' page of no file, `routes/no-file`), not a tab; a file
+  opened takes its place, ⌘W on it takes the project away. Every tab of a project, a text, a PDF or a
   history, has the same frame (ProjectFrame of papers-write/project, also
   papers-review's): the project bar, the project's sidebar, the strip of
   tabs; only the content under the strip changes from tab to tab. macOS's own tabs are not
@@ -519,7 +523,8 @@ text both show; accepting one leaves the other outdated, to be dealt with.
 - The views (Review ▸ All Markup ⌥⌘1, Accepted ⌥⌘2, Original ⌥⌘3, per window)
   are decorations only: Accepted hides the replaced text (atomic ranges, so the
   cursor skips it) and shows the insertions as plain text in the author's
-  colour; Original draws no suggestion, comments stay marked. Suggest mode is
+  colour; Original draws no suggestion (the user's own inserted text hidden),
+  comments stay marked. Suggest mode is
   All Markup only: choosing it sets the view back, choosing another view leaves
   it.
 - The review folder is watched while a window shows its document; the page
@@ -549,7 +554,13 @@ review's notes stay the default; suggestions are not moved between the two
   the current text with the suggestions laid over it: insertions coloured
   by person, deletions struck through, as Word's All Markup. Typing runs
   together into one suggestion until the cursor leaves it, as in Google
-  Docs.
+  Docs. The user's own suggestions are held in the editor's text, as Word
+  holds tracked changes (the editor's `review/held.ts`): what they insert is
+  text, clicked into, selected, typed into and deleted as any; what they
+  delete stays, struck. The file is the editor's text without the inserted
+  text: it is what is saved, built and previewed, and every position the app
+  gives or is given (items, comments, Show in PDF, a build's errors) is of it.
+  Undo and redo are the editor's, the marks with the text.
 - A suggestion can answer another: a counter-suggestion, in the thread of
   the first, made on the text as the first would leave it (its base is the
   first suggestion). Accepting it accepts both; rejecting the first rejects

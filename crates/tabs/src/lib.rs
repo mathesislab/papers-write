@@ -1411,10 +1411,15 @@ pub fn show_project(app: &AppHandle, root: &Path, into: Target) -> Result<(), St
             win.raise(i);
             win.sets[0].front.clone()
         });
-        if let Some(page) = page {
-            select(app, &page);
-        }
-        return Ok(());
+        // a set with no tab (a project whose window kept it, its tabs none or all closed): opened as a project is,
+        // in that set, now in front; else nothing would come of the click
+        return match page {
+            Some(page) => {
+                select(app, &page);
+                Ok(())
+            }
+            None => restore_project(app, root),
+        };
     }
     let window = match into {
         Target::Window(label) if with_tabs(app, |w| w.contains_key(&label)) => label,

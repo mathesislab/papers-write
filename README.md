@@ -32,8 +32,11 @@ them) are proposed upstream; until they are released,
 - Each file is a tab. A window shows one project at a time, with the tabs of
   its files: a file opens in its project's tabs, the window switched to it
   (the window that shows the project, if one does, else the window in front);
-  a file outside any project joins what the window shows (Settings ▸ Window ▸
-  Open files as tabs off: each file in a window of its own). Each project's
+  a file from outside the project's folder joins what the window shows, a pin
+  on its tab (the pin takes it out to the loose files of the window, and puts it
+  back). Settings ▸ Window ▸ Projects: in one window, the project bar switching
+  between them, or each in a window of its own, with no bar (switched between
+  as windows are; the loose files then in a window of their own). Each project's
   tabs are kept as left, also across restarts, and the windows open when the
   app quits open again at the next start; a window closed by hand does not. The tabs
   are a strip at the top of the text, each as wide as its name, the close

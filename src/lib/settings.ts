@@ -36,7 +36,6 @@ export type Settings = {
   pandoc_path: string;
   /** Read Aloud: the command given the text ({text}); empty: none */
   read_aloud: string;
-  tabs: boolean;
   /** each project in a window of its own, with no project bar */
   project_windows: boolean;
   /** light or dark, or as the system is */

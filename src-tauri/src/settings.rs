@@ -122,8 +122,6 @@ pub struct Settings {
     /// `bard --text {text}`; empty: no Read Aloud in the menus
     pub read_aloud: String,
 
-    /// the files open as tabs of one window; off: each in a window of its own
-    pub tabs: bool,
     /// each project in a window of its own, with no project bar (switched between as windows are); off: the projects
     /// in one window, switched between by the project bar
     pub project_windows: bool,
@@ -173,7 +171,6 @@ impl Default for Settings {
             latexmk_path: String::new(),
             pandoc_path: String::new(),
             read_aloud: String::new(),
-            tabs: true,
             project_windows: false,
             project_colour_bar: false,
             project_bar: ProjectBar::Shown,
@@ -340,9 +337,6 @@ fn sync_menu(app: &AppHandle, settings: &Settings) {
     if let Some(item) = app.menu().and_then(|m| m.get("figures-inline")).and_then(|k| k.as_check_menuitem().cloned()) {
         let _ = item.set_checked(settings.inline_figures);
     }
-    if let Some(item) = app.menu().and_then(|m| m.get("project-windows")).and_then(|k| k.as_check_menuitem().cloned()) {
-        let _ = item.set_checked(settings.project_windows);
-    }
     // no project bar with a window for each project
     if let Some(item) = app.menu().and_then(|m| m.get("project-bar")).and_then(|k| k.as_check_menuitem().cloned()) {
         let _ = item.set_enabled(!settings.project_windows);
@@ -470,7 +464,7 @@ pub async fn set_settings(app: AppHandle, mut settings: Settings) {
     }
 }
 
-/// Settings ▸ Window and View ▸ Each Project in Its Own Window: after asking, the open windows regrouped at once (each
+/// Settings ▸ Window ▸ Projects: after asking, the open windows regrouped at once (each
 /// project to a window of its own, or all into the window in front); with untitled text open, nothing is moved till it
 /// is saved or closed.
 pub fn set_project_windows(app: &AppHandle, on: bool) {
@@ -581,7 +575,7 @@ mod tests {
         assert_eq!((s.editor_font, s.editor_size, s.indent), (EditorFont::System, 13.5, Indent::Two));
         assert!(s.readable_width && !s.line_numbers && s.spelling && s.symbols.is_empty());
         assert!((s.review_name.as_str(), s.review_email.as_str(), s.review_colour) == ("", "", None));
-        assert!(s.preview_follows == PreviewFollows::Cursor && s.tabs && !s.project_colour_bar);
+        assert!(s.preview_follows == PreviewFollows::Cursor && !s.project_windows && !s.project_colour_bar);
         assert!(["texmark", "quarto", "latexmk", "pandoc"].iter().all(|t| s.tool(t).is_none()));
         // a file with nothing in it is the defaults
         assert_eq!(serde_json::from_str::<Settings>("{}").unwrap(), s);
@@ -589,16 +583,17 @@ mod tests {
 
     #[test]
     fn a_missing_key_keeps_its_default() {
-        let s: Settings = serde_json::from_str(r#"{"tabs": false, "indent": "tab"}"#).unwrap();
-        assert!(!s.tabs && s.preview_follows == PreviewFollows::Cursor);
+        let s: Settings = serde_json::from_str(r#"{"project_windows": true, "indent": "tab"}"#).unwrap();
+        assert!(s.project_windows && s.preview_follows == PreviewFollows::Cursor);
         assert_eq!(s.indent, Indent::Tab);
     }
 
     #[test]
     fn keys_this_version_does_not_know_are_tolerated() {
-        // menu_bar: the app stayed in the menu bar, before it stayed in the Dock
+        // menu_bar: the app stayed in the menu bar, before it stayed in the Dock; tabs: each file in a window of its
+        // own, before the tabs were the only way
         let s: Settings = serde_json::from_str(r#"{"menu_bar": false, "tabs": false, "later": {"a": 1}}"#).unwrap();
-        assert!(!s.tabs);
+        assert!(!s.project_windows);
     }
 
     #[test]
@@ -630,7 +625,6 @@ mod tests {
             latexmk_path: "/opt/bin/latexmk".into(),
             pandoc_path: "/opt/bin/pandoc".into(),
             read_aloud: "bard --text {text}".into(),
-            tabs: false,
             project_windows: true,
             project_colour_bar: true,
             project_bar: ProjectBar::Hover,

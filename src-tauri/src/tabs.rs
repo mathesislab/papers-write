@@ -57,12 +57,7 @@ impl Host for Write {
     }
 
     fn windows(&self, _app: &AppHandle) -> Windows {
-        let settings = crate::settings::get();
-        match (settings.tabs, settings.project_windows) {
-            (false, _) => Windows::PerPage,
-            (true, true) => Windows::PerProject,
-            (true, false) => Windows::Shared,
-        }
+        if crate::settings::get().project_windows { Windows::PerProject } else { Windows::Shared }
     }
 
     fn open(&self, app: &AppHandle, _root: &Path, file: Option<&Path>) -> Result<String, String> {

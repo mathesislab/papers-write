@@ -4,7 +4,7 @@
   // saving as the text is typed, the preview following the cursor, the symbols typed (the defaults each turned off if
   // not wanted, and the user's own).
   // Review: the user's name, e-mail and colour (empty: from the git configuration, as before). Build: where texmark,
-  // Quarto, latexmk and pandoc are (empty: found as usual, which the hint says). Window: files as tabs, the menu bar icon,
+  // Quarto, latexmk and pandoc are (empty: found as usual, which the hint says). Window: the projects in one window or each in its own, the menu bar icon,
   // the appearance (light, dark or the system's).
   // Every change is kept at once (settings.json of the app's data folder); the windows are told as it changes.
 
@@ -412,17 +412,19 @@
         <h2>Window</h2>
         <label class="row">
           <span>
-            <span class="label">Open files as tabs</span>
-            <span class="hint">Off: each file in a window of its own. Applies to the files opened from now on</span>
+            <span class="label">Projects</span>
+            <span class="hint">One window, the project bar switching between projects; or each project in a window of its own, switched between as windows are. Asks first, then moves the open projects at once</span>
           </span>
-          <input type="checkbox" class="switch" bind:checked={settings.tabs} onchange={save} />
-        </label>
-        <label class="row">
-          <span>
-            <span class="label">Each project in its own window</span>
-            <span class="hint">No project bar: switch between projects as between windows. Asks first, then moves the open projects at once (View ▸ Each Project in Its Own Window)</span>
-          </span>
-          <input type="checkbox" class="switch" bind:checked={settings.project_windows} disabled={!settings.tabs} onchange={save} />
+          <select
+            value={settings.project_windows ? "own" : "one"}
+            onchange={(e) => {
+              if (settings) settings.project_windows = e.currentTarget.value === "own";
+              save();
+            }}
+          >
+            <option value="one">In one window</option>
+            <option value="own">Each in its own window</option>
+          </select>
         </label>
         <label class="row">
           <span>
@@ -482,7 +484,7 @@
             <span class="label">Project bar</span>
             <span class="hint">The projects at the left of the windows. On hover: hidden till the pointer comes to the window's left edge (View ▸ Show Project Bar on Hover)</span>
           </span>
-          <select bind:value={settings.project_bar} onchange={save}>
+          <select bind:value={settings.project_bar} disabled={settings.project_windows} onchange={save}>
             <option value="shown">Always shown</option>
             <option value="hover">On hover</option>
             <option value="hidden">Hidden</option>

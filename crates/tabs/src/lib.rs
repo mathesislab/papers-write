@@ -61,11 +61,15 @@ pub struct Companion {
     pub kind: String,
 }
 
-/// A window as saved: its projects, the one shown first.
+/// A window as saved: its projects, the one shown first; its loose files (tabs of no project), the one in front, and
+/// whether they were shown rather than a project.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SavedWindow {
     pub projects: Vec<PathBuf>,
+    pub loose: Vec<PathBuf>,
+    pub loose_front: Option<PathBuf>,
+    pub loose_shown: bool,
 }
 
 /// A project's sidebar, as all its pages show it: shown or not, its width (points), the tab it shows (the app's).
@@ -1938,24 +1942,63 @@ pub fn restore(app: &AppHandle) -> bool {
     let mut any_made = false;
     for saved in windows {
         let projects: Vec<&PathBuf> = saved.projects.iter().filter(|p| p.is_dir() && window_of_project(app, p).is_none()).collect();
-        let Some((first, rest)) = projects.split_first() else {
-            continue;
+        let loose: Vec<&PathBuf> = saved.loose.iter().filter(|f| f.is_file() && page_of(app, f).is_none()).collect();
+        let window = match projects.split_first() {
+            Some((first, rest)) => {
+                // the first in a new window, the others behind it in the same window, the first shown last
+                if let Err(e) = show_project(app, first, Target::New) {
+                    eprintln!("{e}");
+                    continue;
+                }
+                let Some(window) = window_of_project(app, first) else {
+                    continue;
+                };
+                for project in rest.iter().rev() {
+                    if let Err(e) = show_project(app, project, Target::Window(window.clone())) {
+                        eprintln!("{e}");
+                    }
+                }
+                let _ = show_project(app, first, Target::Window(window.clone()));
+                window
+            }
+            // a window of loose files only
+            None if !loose.is_empty() => match make_window(app) {
+                Ok(window) => window.label().to_string(),
+                Err(e) => {
+                    eprintln!("{e}");
+                    continue;
+                }
+            },
+            None => continue,
         };
-        // the first in a new window, the others behind it in the same window, the first shown last
-        if let Err(e) = show_project(app, first, Target::New) {
-            eprintln!("{e}");
-            continue;
-        }
         any_made = true;
-        let Some(window) = window_of_project(app, first) else {
-            continue;
-        };
-        for project in rest.iter().rev() {
-            if let Err(e) = show_project(app, project, Target::Window(window.clone())) {
-                eprintln!("{e}");
+        // its loose files, in their set; in front if they were
+        for file in &loose {
+            if let Err(e) = open_in_window(app, None, file, Some(window.clone())) {
+                eprintln!("{}: {e}", file.display());
             }
         }
-        let _ = show_project(app, first, Target::Window(window));
+        if !loose.is_empty() {
+            let front = saved.loose_front.as_ref().and_then(|f| page_of(app, f));
+            let shown = with_tabs(app, |w| {
+                let win = w.get_mut(&window)?;
+                let i = win.set_for(None)?;
+                if let Some(front) = &front {
+                    win.sets[i].front = Some(front.clone());
+                }
+                if saved.loose_shown || win.sets.iter().all(|s| s.project.is_none()) {
+                    win.raise(i);
+                    return win.sets[0].front.clone().or_else(|| win.sets[0].pages.first().cloned());
+                }
+                // the project shown first stays in front
+                let shown = win.sets.iter().position(|s| s.project.is_some())?;
+                win.raise(shown);
+                win.sets[0].front.clone()
+            });
+            if let Some(page) = shown {
+                select(app, &page);
+            }
+        }
     }
     state.deferring.store(false, Ordering::SeqCst);
     // every tab is there with its file, its page loading or not: saved from now on (a quit before the pages are all
@@ -2021,8 +2064,16 @@ fn save_windows(app: &AppHandle) {
         order
             .iter()
             .filter_map(|label| w.get(label))
-            .map(|win| SavedWindow { projects: win.sets.iter().filter_map(|s| s.project.clone()).collect() })
-            .filter(|s| !s.projects.is_empty())
+            .map(|win| {
+                let loose = win.sets.iter().find(|s| s.project.is_none());
+                SavedWindow {
+                    projects: win.sets.iter().filter_map(|s| s.project.clone()).collect(),
+                    loose: loose.map(|s| s.pages.iter().filter_map(|p| state.host.path(app, p)).collect()).unwrap_or_default(),
+                    loose_front: loose.and_then(|s| s.front.as_ref()).and_then(|p| state.host.path(app, p)),
+                    loose_shown: win.sets.first().is_some_and(|s| s.project.is_none() && !s.pages.is_empty()),
+                }
+            })
+            .filter(|s| !s.projects.is_empty() || !s.loose.is_empty())
             .collect()
     });
     state.host.save_windows(app, windows);

@@ -550,3 +550,10 @@ pub fn set_project_tools(app: AppHandle, root: String, build: bool, on: bool) ->
     }
     Ok(())
 }
+
+/// What the folder of a project says of itself (write_core::detect), read off the main thread: the sidebar's line of
+/// what was found, Project Info's list.
+#[tauri::command]
+pub async fn project_found(root: String) -> Vec<write_core::detect::Found> {
+    tauri::async_runtime::spawn_blocking(move || write_core::detect::detect(Path::new(&root))).await.unwrap_or_default()
+}

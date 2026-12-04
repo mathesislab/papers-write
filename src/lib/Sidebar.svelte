@@ -29,6 +29,7 @@
     onheading,
     onsay,
     onclose,
+    oninfo,
   }: {
     /** the folder shown: the project's, or the document's */
     root: string;
@@ -46,7 +47,34 @@
     onsay: (what: string) => void;
     /** the sidebar hidden (× of the search) */
     onclose: () => void;
+    /** the project's info (Project Info…): the folder is a project's, its line of what was found and ⚙ shown */
+    oninfo?: () => void;
   } = $props();
+
+  type Found = { what: string; value: string; source: string };
+  /** what the project's folder says of itself (detect.rs), read in the background */
+  let found = $state.raw<Found[]>([]);
+
+  /** The line of what was found, the most telling first: "Quarto book · Marp deck · thesis.tex · git". */
+  function foundLine(all: Found[]): string {
+    const name = (path: string) => path.slice(path.lastIndexOf("/") + 1);
+    const parts: string[] = [];
+    for (const f of all.filter((f) => f.what === "quarto")) parts.push(f.value === "project" ? "Quarto" : `Quarto ${f.value}`);
+    for (const f of all.filter((f) => f.what === "deck")) parts.push(`${f.value.startsWith("Marp") ? "Marp" : "Quarto"} slides: ${name(f.source)}`);
+    for (const f of all.filter((f) => f.what === "template")) parts.push(`${f.value.replace("texmark: ", "")}: ${name(f.source)}`);
+    for (const f of all.filter((f) => f.what === "main").slice(0, 2)) parts.push(name(f.value));
+    if (all.some((f) => f.what === "latexmk")) parts.push("latexmk");
+    if (all.some((f) => f.what === "git")) parts.push("git");
+    return [...new Set(parts)].join(" · ");
+  }
+
+  $effect(() => {
+    const at = root;
+    if (!oninfo) return void (found = []);
+    void invoke<Found[]>("project_found", { root: at })
+      .then((f) => at === root && (found = f))
+      .catch(() => {});
+  });
 
   let files = $state.raw<Node[]>([]);
   let search = $state<Search>();
@@ -166,9 +194,15 @@
     {#each TABS as [id, name] (id)}
       <button role="tab" aria-selected={tab === id} class:on={tab === id} onclick={() => (id === "search" ? find() : (tab = id))}>{name}</button>
     {/each}
+    {#if oninfo}<button class="close" onclick={oninfo} title="Project Info…: its settings, and what was found in its folder" aria-label="Project Info">⚙</button>{/if}
     <!-- the sidebar hidden, as View ▸ Show Sidebar and a click on the project's tile do -->
     <button class="close" onclick={onclose} title="Hide Sidebar" aria-label="Hide Sidebar">×</button>
   </div>
+  {#if oninfo && tab === "files"}
+    {@const line = foundLine(found)}
+    <!-- what the folder says of itself, a click to see it all and change it -->
+    <button class="found" onclick={oninfo} title="Found in the folder (Project Info… to see and change it)">{line || "A folder"}</button>
+  {/if}
   <div class="body" class:hidden={tab !== "files"}>
     {#if trashing}
       {@const node = trashing}
@@ -247,6 +281,26 @@
     color: var(--fg);
     background: var(--chip);
     font-weight: 600;
+  }
+  .found {
+    flex: none;
+    display: block;
+    width: 100%;
+    text-align: left;
+    font: inherit;
+    font-size: 11px;
+    color: var(--muted);
+    background: none;
+    border: none;
+    border-bottom: 1px solid var(--line);
+    padding: 4px 10px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    cursor: pointer;
+  }
+  .found:hover {
+    color: var(--fg);
   }
   .body {
     flex: 1;

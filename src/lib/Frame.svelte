@@ -307,6 +307,7 @@
     onheading={(h) => onheading?.(h)}
     {onsay}
     onclose={hideSidebar}
+    oninfo={projects.current ? () => (carding = projects.current?.root ?? null) : undefined}
   />
 {/snippet}
 {#snippet folder()}{#if sideRoot}{@render files(sideRoot)}{/if}{/snippet}

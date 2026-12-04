@@ -133,6 +133,7 @@ pub fn run() {
             build::build_outputs,
             projects::tools_of,
             projects::project_tools,
+            projects::project_found,
             projects::set_project_tools,
             build::set_build_output,
             build::open_output,

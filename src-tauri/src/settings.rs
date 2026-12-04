@@ -133,7 +133,8 @@ impl Default for Settings {
             line_numbers: false,
             inline_figures: false,
             spelling: true,
-            autosave: true,
+            // off by default: a file is written when saved (⌘S), what is typed kept meanwhile as a draft
+            autosave: false,
             symbols: Vec::new(),
             review_name: String::new(),
             review_email: String::new(),

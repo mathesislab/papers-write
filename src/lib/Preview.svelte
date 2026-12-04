@@ -178,7 +178,13 @@
     code { padding: 0 .25em; } pre { padding: .6em .8em; overflow-x: auto; } pre code { padding: 0; background: none; }
     blockquote { margin: 1em 0; padding-left: 1em; border-left: 3px solid var(--rule); color: var(--muted); }
     figure { margin: 1.4em 0; text-align: center; }
-    img { max-width: 100%; height: auto; }
+    img { max-width: 100% !important; height: auto !important; margin-left: 0 !important; margin-right: 0 !important; cursor: zoom-in; }
+    img.pw-wide { display: block; width: calc(100vw - 2em) !important; max-width: none !important; margin-left: calc(50% - 50vw + 1em) !important; cursor: zoom-out; }
+    .small { font-size: .85em; } .small p { text-align: left; }
+    .notes { font: .8em/1.45 system-ui, sans-serif; color: var(--muted); border-left: 2px solid var(--rule); padding: .1em 0 .1em .8em; margin: 0 0 1em; }
+    .notes::before { content: "Notes"; display: block; font-weight: 600; font-size: .85em; letter-spacing: .04em; text-transform: uppercase; }
+    .notes p { text-align: left; margin: 0 0 .4em; }
+    @media (min-width: 74em) { .notes { float: right; clear: right; width: 14em; margin-right: -16em; } }
     figcaption, caption { font-size: .85em; color: var(--muted); margin-top: .4em; text-align: left; }
     math[display="block"] { display: block; margin: 1em 0; text-align: center; overflow-x: auto; }
     .eqn { position: relative; } .eqn p { margin: 0; text-align: center; }
@@ -389,8 +395,9 @@
         }
         if (!(e.ctrlKey || e.metaKey)) {
           // a plain click, not the end of a selection: the text scrolled to the block, as the preview follows the
-          // cursor
+          // cursor; on a figure, the figure as wide as the pane too, or back to the column
           if (doc.getSelection()?.toString()) return;
+          if (e.target instanceof (doc.defaultView?.HTMLImageElement ?? HTMLImageElement)) (e.target as HTMLElement).classList.toggle("pw-wide");
           let el = e.target as Element | null;
           while (el && el.parentElement && el.parentElement !== doc.body) el = el.parentElement;
           const index = el && el.parentElement === doc.body ? blocks(doc.body).indexOf(el as HTMLElement) : -1;

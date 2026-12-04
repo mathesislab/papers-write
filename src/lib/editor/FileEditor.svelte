@@ -383,7 +383,9 @@
           ...(mono || latex ? [] : [listKey]),
           reviewSlot.of(review ? reviewOf(review) : []),
           criticSlot.of(critic ? criticOf() : []),
-          figuresSlot.of(previewOf(figures)),
+          // made with Live Preview as it is now: kept as the one applied (else, on before the editor was made, the first
+          // off looked like no change, and it took two clicks)
+          figuresSlot.of(previewOf((figured = figures))),
           marksTold,
         ],
       });

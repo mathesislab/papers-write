@@ -306,6 +306,13 @@ export const COLUMN_WIDTH_EVENT = "columnwidth";
 /** The width of the column of text when it is readable (`--column`, set from the prefs), and the room the line
  *  numbers take beside it. */
 const COLUMN = "var(--column, 46em)";
+// `--column` a length, its em the editor's where it is set: not left as "46em" for each line to resolve with its own
+// font size, which made a heading's column wider (Live Preview's sizes) and its text start out of the column
+try {
+  CSS.registerProperty({ name: "--column", syntax: "<length>", inherits: true, initialValue: "736px" }); // 46em of 16px: no em in a registered initial value
+} catch {
+  // registered already (another editor's module), or a browser without it
+}
 const GUTTER = "3.5em";
 
 /** The numbers of the lines, quiet, on the page's background. */
@@ -344,6 +351,9 @@ const readable = EditorView.theme({
   ".cm-content .cm-line": { paddingInline: `max(18px, calc((100cqw - ${COLUMN}) / 2))` },
   ".cm-gutters": { paddingLeft: `max(0px, calc((100cqw - ${COLUMN}) / 2 - ${GUTTER}))` },
   ".cm-gutters ~ .cm-content .cm-line": { paddingLeft: "18px" },
+  // a block drawn between the lines (Live Preview's figures, display math, title): in the column, as the lines' text
+  ".cm-content > .cm-in-column": { marginInline: `max(18px, calc((100cqw - ${COLUMN}) / 2))` },
+  ".cm-gutters ~ .cm-content > .cm-in-column": { marginLeft: "18px" },
 });
 
 /** How near a margin line (px) the pointer takes it to drag. */
@@ -370,7 +380,9 @@ const columnDrag = ViewPlugin.fromClass(
       const room = 24;
       const aside = this.view.dom.querySelector(".cm-gutters") ? 3.5 * em : 0;
       const total = scroller.clientWidth;
-      const column = parseFloat(getComputedStyle(this.view.dom).getPropertyValue("--column")) * em || 46 * em;
+      // in px once registered (a length), else as set, in em
+      const set = getComputedStyle(this.view.dom).getPropertyValue("--column").trim();
+      const column = (set.endsWith("px") ? parseFloat(set) : parseFloat(set) * em) || 46 * em;
       const margin = (total - column) / 2;
       return { em, room, aside, total, left: margin - aside - room, right: total - margin + room };
     }

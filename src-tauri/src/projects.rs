@@ -324,10 +324,10 @@ pub fn move_in_bar(app: AppHandle, root: String, to: usize) {
     }
 }
 
-#[tauri::command]
-pub fn remove_from_bar(app: AppHandle, root: String) {
-    with_saved(&app, |saved| saved.removed(Path::new(&root)));
-    changed(&app);
+/// A project closed (Close Project): out of the bar; File ▸ Open Recent opens it again, on its tabs as they were.
+pub fn closed(app: &AppHandle, root: &Path) {
+    with_saved(app, |saved| saved.removed(root));
+    changed(app);
 }
 
 /// A project's colour: as `write.toml` says; a folder opened without one, a colour of its path (the same each time,

@@ -550,7 +550,7 @@ pub fn close_project_tabs(app: AppHandle, root: String) {
 }
 
 /// The project bar's Close Project: the tabs of the project at `root` closed (asked about what is not saved), then the
-/// project out of its window (its tile stays in the bar).
+/// project out of its window and the bar; its tabs kept as they were, for File ▸ Open Recent to open it on them.
 #[tauri::command]
 pub fn close_project(app: AppHandle, root: String) {
     let root = PathBuf::from(root);

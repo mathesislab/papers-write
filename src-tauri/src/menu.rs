@@ -101,7 +101,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
             &item("close", "Close", Some("CmdOrCtrl+W"))?,
             // the tabs of the project in front, after one question for what is not saved; no key, so never by mistake
             &item("close-all", "Close All Tabs of This Project", None)?,
-            // the same, then the project out of the window (its tile stays in the bar)
+            // the same, then the project out of the window and the bar (Open Recent opens it again on its tabs)
             &item("close-project", "Close Project", None)?,
             &separator()?,
             &item("print", "Print…", None)?,

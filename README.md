@@ -217,7 +217,8 @@ them) are proposed upstream; until they are released,
   project (its tabs as left, else its main document), or brings forward the
   window that shows it; on the current project's tile it shows or hides the
   sidebar; a right-click: Open in New Window, Open Project Folder in Finder, Project Info…,
-  Remove from Bar; `+` is Open Project…. File ▸ Project Info… (⇧⌘I) is a card
+  Close Project (its tabs closed and its tile out of the bar; File ▸ Open Recent
+  opens it again on the same tabs); `+` is Open Project…. File ▸ Project Info… (⇧⌘I) is a card
   of the fields of `write.toml`, written on Done (Esc drops it). The bar and
   the projects opened last are kept in the app's `state.json`.
 

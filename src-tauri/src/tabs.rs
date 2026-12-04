@@ -151,6 +151,10 @@ impl Host for Write {
         crate::projects::save_layouts(app, layouts);
     }
 
+    fn project_closed(&self, app: &AppHandle, root: &Path) {
+        crate::projects::closed(app, root);
+    }
+
     fn saved_windows(&self, app: &AppHandle) -> Vec<SavedWindow> {
         crate::projects::saved_windows(app)
     }

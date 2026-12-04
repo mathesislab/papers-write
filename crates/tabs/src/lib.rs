@@ -258,6 +258,9 @@ pub trait Host: Send + Sync + 'static {
     /// The tabs of the projects open, as they are now.
     fn save_layouts(&self, app: &AppHandle, layouts: Vec<(PathBuf, Layout)>);
 
+    /// A project closed (Close Project): its tabs gone from every window, their layout kept.
+    fn project_closed(&self, _app: &AppHandle, _root: &Path) {}
+
     /// The windows to open again at the start.
     fn saved_windows(&self, app: &AppHandle) -> Vec<SavedWindow>;
 
@@ -330,7 +333,8 @@ pub struct Tabs {
     retiring: Mutex<HashMap<String, String>>,
     /// the projects being closed (Close Project): their last tab gone, they leave the window rather than staying with
     /// no file open
-    closing: Mutex<std::collections::HashSet<PathBuf>>,
+    /// (with whether it is closed for good: Close Project, not a move to another window)
+    closing: Mutex<HashMap<PathBuf, bool>>,
 }
 
 impl Tabs {
@@ -1342,14 +1346,20 @@ pub fn closing(app: &AppHandle, root: &Path, on: bool) {
         state.closing.lock().unwrap().remove(root);
         return;
     }
+    // its tabs as they are, kept for the project to open on them again (not each tab less as they close)
+    save(app);
+    state.closing.lock().unwrap().insert(root.to_path_buf(), true);
     let no_file = with_tabs(app, |w| {
         w.values().find_map(|win| win.set_for(Some(root)).filter(|&i| win.sets[i].pages.is_empty()).and_then(|i| win.sets[i].no_file.clone()))
     });
     match no_file {
         Some(page) => remove(app, &page),
-        None => {
-            state.closing.lock().unwrap().insert(root.to_path_buf());
+        // in no window: closed already
+        None if window_of_project(app, root).is_none() => {
+            state.closing.lock().unwrap().remove(root);
+            host(app).project_closed(app, root);
         }
+        None => {}
     }
 }
 
@@ -1377,7 +1387,7 @@ pub fn detach_project(app: &AppHandle, root: &Path) -> Result<(), String> {
     let state = app.state::<Tabs>();
     // its saved tabs kept as they are while they close one by one
     state.restoring.store(true, Ordering::SeqCst);
-    state.closing.lock().unwrap().insert(root.to_path_buf());
+    state.closing.lock().unwrap().insert(root.to_path_buf(), false);
     for page in &pages {
         remove(app, page);
     }
@@ -1429,14 +1439,17 @@ pub fn remove(app: &AppHandle, page: &str) {
         return;
     };
     let project = project_of_page(app, page);
-    let closing = project.as_ref().is_some_and(|p| app.state::<Tabs>().closing.lock().unwrap().contains(p));
-    let keep = host(app).no_file_page().is_some() && host(app).windows(app) != Windows::PerPage && !closing;
+    let closing = project.as_ref().and_then(|p| app.state::<Tabs>().closing.lock().unwrap().get(p).copied());
+    let keep = host(app).no_file_page().is_some() && host(app).windows(app) != Windows::PerPage && closing.is_none();
     let removed = with_tabs(app, |w| w.get_mut(&window_label).map(|win| win.remove(page, keep)));
-    // a project being closed, gone from the window: closed
-    if let Some(root) = project.filter(|_| closing)
+    // a project being closed, gone from the window: closed (for good: the app told)
+    if let Some((root, for_good)) = project.zip(closing)
         && window_of_project(app, &root).is_none()
     {
         app.state::<Tabs>().closing.lock().unwrap().remove(&root);
+        if for_good {
+            host(app).project_closed(app, &root);
+        }
     }
     let Some(removed) = removed else {
         return;
@@ -1786,10 +1799,13 @@ fn save(app: &AppHandle) {
     if state.restoring.load(Ordering::SeqCst) || state.quitting.load(Ordering::SeqCst) {
         return;
     }
+    // a project being closed keeps its tabs as they were
+    let closing = state.closing.lock().unwrap().clone();
     let sets: Vec<(String, PathBuf, Vec<String>, Option<String>)> = with_tabs(app, |w| {
         w.iter()
             .flat_map(|(label, win)| win.sets.iter().map(move |set| (label, set)))
             .filter_map(|(label, set)| Some((label.clone(), set.project.clone()?, set.pages.clone(), set.front.clone())))
+            .filter(|(_, root, _, _)| !closing.contains_key(root))
             .collect()
     });
     let path = |page: &String| state.host.path(app, page);

@@ -228,13 +228,21 @@
   const POLICY = `<meta http-equiv="Content-Security-Policy" content="script-src 'none'; object-src 'none'">`;
   const doc = $derived(`<!doctype html><html${theme ? ` data-theme="${theme}"` : ""}><meta charset="utf-8">${POLICY}<style>${SHEET}</style><body>${html}</body></html>`);
 
+  /** where `reveal` last scrolled the frame (as far as it could go): a scroll that ends there is not told
+   *  (`onscrolled`), or a text the preview follows would be scrolled back to the block at the top of the frame,
+   *  which near the end, where the frame cannot go as far, is an earlier one */
+  let revealedAt = -1;
   /** The frame scrolled so that the block is a little below its top. */
   function reveal() {
     const body = frame?.contentDocument?.body;
-    if (!body) return;
+    const win = frame?.contentWindow;
+    if (!body || !win) return;
     const all = blocks(body);
     const el = all[Math.min(block, all.length - 1)];
-    if (el) frame.contentWindow?.scrollTo({ top: Math.max(0, el.offsetTop - 48) });
+    if (!el) return;
+    const top = Math.max(0, Math.min(el.offsetTop - 48, body.scrollHeight - win.innerHeight));
+    revealedAt = Math.round(top);
+    win.scrollTo({ top });
   }
 
   $effect(() => {
@@ -352,6 +360,12 @@
         const top = (frame?.contentWindow?.scrollY ?? 0) + 49;
         const all = doc?.body ? blocks(doc.body) : [];
         const index = all.findIndex((el) => el.offsetTop + el.offsetHeight > top);
+        // the frame's own scroll (`reveal`): its block kept, not told
+        if (Math.abs((frame?.contentWindow?.scrollY ?? 0) - revealedAt) <= 1) {
+          atTop = index;
+          return;
+        }
+        revealedAt = -1;
         if (index >= 0 && index !== atTop) onscrolled?.((atTop = index));
       });
     });

@@ -1228,7 +1228,7 @@
   /** the system's spelling on the prose (Settings ▸ Editor) */
   let spelling = $state(true);
   /** the file written as it is typed; off: only when saved, a draft kept meanwhile (Settings ▸ Editor) */
-  let autosave = $state(true);
+  let autosave = $state(false);
   /** light, dark or as the system is (Settings, the toolbar) */
   let appearance = $state<Appearance>("system");
   /** the figures in the text rather than in tooltips (Settings ▸ Editor, View) */

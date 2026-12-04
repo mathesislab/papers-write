@@ -190,8 +190,10 @@
     img.pw-wide { display: block; width: calc(100vw - 2em) !important; max-width: none !important; margin-left: calc(50% - 50vw + 1em) !important; cursor: zoom-out; }
     .small { font-size: .85em; } .small p { text-align: left; }
     .pw-bg { position: relative; } .pw-bg img { outline: 1px dashed var(--muted); outline-offset: 2px; }
-    .pw-bg::before { content: "background"; position: absolute; left: 0; top: -1.2em; font: 600 10px/1 system-ui, sans-serif; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
-    [data-slide] { position: relative; }
+    .pw-bg::before { content: attr(data-bg); position: absolute; left: 0; top: -1.2em; font: 600 10px/1 system-ui, sans-serif; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+    .pw-bg-left { float: left; margin: 0 1.2em .6em 0; } .pw-bg-right { float: right; margin: 0 0 .6em 1.2em; }
+    .pw-bg-left img, .pw-bg-right img { width: 100%; }
+    [data-slide] { position: relative; clear: both; }
     [data-slide]::after { content: attr(data-slide); position: absolute; right: 0; top: .3em; font: 600 11px/1 system-ui, sans-serif; color: var(--muted); border: 1px solid currentColor; border-radius: 3px; padding: 2px 4px; background: var(--bg); }
     h1[data-slide], h2[data-slide] { border-top: 1px solid var(--rule); padding: .6em 2.6em 0 0; }
     p[data-slide], ul[data-slide], div[data-slide] { padding-right: 2.6em; }
@@ -336,13 +338,22 @@
   function marpImages(body: HTMLElement) {
     for (const img of body.querySelectorAll("img")) {
       const alt = img.getAttribute("alt") ?? "";
-      const { width, height, background } = marpImage(alt);
+      const { width, height, background, side, split } = marpImage(alt);
       if (width) img.style.setProperty("width", width, "important");
       if (height) img.style.setProperty("height", height, "important");
       const figure = img.closest("figure");
       const caption = figure?.querySelector("figcaption");
       if (caption && caption.textContent?.trim() === alt.trim()) caption.remove();
-      if (background) (figure ?? img.parentElement)?.classList.add("pw-bg");
+      const holder = figure ?? img.parentElement;
+      if (background && holder) {
+        holder.classList.add("pw-bg");
+        holder.dataset.bg = side ? `background, ${side} ${split}` : "background";
+      }
+      // a split background: beside the slide's content, on its side, its share of the width
+      if (background && side && holder) {
+        holder.classList.add(`pw-bg-${side}`);
+        holder.style.width = split ?? "50%";
+      }
     }
   }
 

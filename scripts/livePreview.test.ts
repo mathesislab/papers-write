@@ -223,3 +223,10 @@ test("a figure with attributes of any kind is alone on its line, drawn in place 
   const plain = md("a word {not attributes}\n");
   assert.deepEqual(hiddenRanges(plain), []);
 });
+
+test("in a deck, a slide's `---` is hidden off the cursor's line; in a paper it stays", () => {
+  const deck = md("---\nmarp: true\n---\n\n# One\n\n---\n\n## Two\n|");
+  assert.ok(hiddenRanges(deck).some((s) => deck.sliceDoc(s.from, s.to) === "---" && s.from > 10));
+  const paper = md("---\ntitle: P\n---\n\nText\n\n---\n\nMore|");
+  assert.ok(!hiddenRanges(paper).some((s) => paper.sliceDoc(s.from, s.to) === "---"));
+});

@@ -19,7 +19,6 @@
     colourTitle,
     oncolourmenu,
     offset = 0,
-    least = 2,
     extra,
     bar,
     sidebar,
@@ -34,8 +33,6 @@
     oncolourmenu?: (e: MouseEvent) => void;
     /** the height (points) of what the page draws above the tabs, fixed at the top of the window */
     offset?: number;
-    /** the fewest tabs that show a strip (Tabs) */
-    least?: number;
     /** a control of the app's on a tab (TabStrip) */
     extra?: Snippet<[TabItem]>;
     /** the project bar */
@@ -101,7 +98,7 @@
   <main>
     <div class="top" data-zen="hide" style:margin-top="{offset}px">
       {@render lead?.()}
-      <div class="tabs"><Tabs {least} {extra} /></div>
+      <div class="tabs"><Tabs {extra} /></div>
       {@render top?.()}
     </div>
     <!-- not positioned: what the page places absolutely is placed in `main` -->

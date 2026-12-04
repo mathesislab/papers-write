@@ -396,7 +396,14 @@ fn modified_since(path: &Path, start: SystemTime) -> bool {
         .is_ok_and(|t| t >= start)
 }
 
-/// The status of an ended build: the log's errors (as long as the log is of this build), and the PDF if it is.
+/// The PDF a build leaves: after a success the one there, made now or left as it was (latexmk with nothing to do
+/// does not write it again); after a failure only one made now, not an earlier one.
+fn built_pdf(ok: bool, pdf: &Path, start: SystemTime) -> Option<String> {
+    let there = if ok { pdf.is_file() } else { modified_since(pdf, start) };
+    there.then(|| s(pdf))
+}
+
+/// The status of an ended build: the log's errors (as long as the log is of this build), and its PDF (`built_pdf`).
 fn finish(
     what: &'static str,
     ok: bool,
@@ -415,12 +422,11 @@ fn finish(
         .as_deref()
         .map(parse_log_errors)
         .unwrap_or_default();
-    let fresh = modified_since(pdf, start);
     Status {
         what,
         state: if ok { "done" } else { "failed" },
         seconds: Some(took.as_secs_f64()),
-        pdf: fresh.then(|| s(pdf)),
+        pdf: built_pdf(ok, pdf, start),
         log: log_text.is_some().then(|| s(log)),
         message: if ok || !errors.is_empty() {
             None
@@ -911,14 +917,16 @@ pub fn build(app: AppHandle, window: Webview, show: bool) -> Result<(), String> 
     Ok(())
 }
 
-/// A build profile's command run in its project's folder, waited for: the PDF it says, when the command made it now.
+/// A build profile's command run in its project's folder, waited for: the PDF it says, when it succeeded.
 fn run_profile(profile: &Profile, root: &Path) -> Status {
     let start = SystemTime::now();
     let out = crate::profiles::shell(&profile.command, root).output();
     let seconds = Some(start.elapsed().map(|d| d.as_secs_f64()).unwrap_or(0.0));
-    let pdf = profile.pdf.as_ref().map(|p| root.join(p)).filter(|p| modified_since(p, start));
     match out {
-        Ok(out) if out.status.success() => Status { what: "build", state: "done", seconds, pdf: pdf.map(|p| s(&p)), ..Default::default() },
+        Ok(out) if out.status.success() => {
+            let pdf = profile.pdf.as_ref().and_then(|p| built_pdf(true, &root.join(p), start));
+            Status { what: "build", state: "done", seconds, pdf, ..Default::default() }
+        }
         Ok(out) => Status {
             what: "build",
             state: "failed",

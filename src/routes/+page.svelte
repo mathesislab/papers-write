@@ -606,7 +606,12 @@
   function fromPreviewTab(e: { payload: { kind: string; index?: number; text?: string; word?: string; around?: { before: string[]; after: string[] } } }) {
     const what = e.payload;
     if (what.kind === "want") void sendPreview().then(sendOutline);
-    else if (what.kind === "scrolled") followPreviewTab(what.index ?? 0);
+    // followed only while the text is behind its preview's tab: in front, the text is the one scrolled, and the
+    // preview's tab, behind, follows it; its scrolls (some its own, made as it follows, from a page not shown) told
+    // back moved the text up to an earlier block, again and again, as it was scrolled down
+    else if (what.kind === "scrolled") {
+      if (!inFront) followPreviewTab(what.index ?? 0);
+    }
     else if (what.kind === "heading") {
       const h = headings.find((x) => x.from === what.index);
       if (h) editor?.goToHeading(h);
@@ -1219,6 +1224,11 @@
       listen("go-to-file", () => (goingToFile = true)),
       listen<string>("panes", (e) => setPanes(e.payload as Panes)),
       listen("preview-tab", fromPreviewTab),
+      // its preview's tab closed: kept as not shown
+      listen("preview-tab-closed", () => {
+        previewTab = null;
+        keepPane();
+      }),
       listen<boolean>("tab-shown", (e) => {
         inFront = e.payload;
         if (e.payload && toConvert) convertPanes();

@@ -387,7 +387,10 @@ fn sync_review_menu(app: &AppHandle, off: bool) {
 /// unless it is a folder of notes'.
 pub fn focused(app: &AppHandle, label: &str) {
     let state = app.state::<Reviews>();
-    sync_review_menu(app, state.off.lock().unwrap().contains(label));
+    // read first, the lock let go before the menus change: from a thread of its own (a project opened), a menu's
+    // change waits for the main thread, which may itself be here waiting for this lock (a window focused): both held
+    let off = state.off.lock().unwrap().contains(label);
+    sync_review_menu(app, off);
     let on = state.suggesting.lock().unwrap().get(label).copied().unwrap_or(false);
     let view = state.views.lock().unwrap().get(label).cloned().unwrap_or_else(|| "markup".into());
     sync_menu(app, on);

@@ -173,6 +173,13 @@ pub trait Host: Send + Sync + 'static {
     /// What a project opens with when it has no tabs saved, or none left: a file, or a page without one (none).
     fn first_file(&self, app: &AppHandle, root: &Path) -> Result<Option<PathBuf>, String>;
 
+    /// The address of the page that shows a project with no file open, its frame without a text: when its last tab
+    /// is closed, or it has nothing to open with (`first_file` fails). Not a tab; a file opened takes its place, and
+    /// closing it (⌘W) takes the project away from the window. None: a project goes with its last tab.
+    fn no_file_page(&self) -> Option<&'static str> {
+        None
+    }
+
     /// Whether closing `page` waits for an answer (text never saved, say); the app `remove`s it once given.
     fn asks_before_closing(&self, _app: &AppHandle, _page: &str) -> bool {
         false
@@ -302,6 +309,9 @@ pub struct Tabs {
     committed: Mutex<HashSet<String>>,
     /// the pages whose WebKit process ended: how many times since when (each reloaded, a few times at most)
     ended: Mutex<HashMap<String, (u32, std::time::Instant)>>,
+    /// the pages of no file a tab took the place of, by that tab: closed once it is drawn, so the window never shows
+    /// an empty page meanwhile
+    retiring: Mutex<HashMap<String, String>>,
 }
 
 impl Tabs {
@@ -332,6 +342,7 @@ impl Tabs {
             on_top: Mutex::default(),
             committed: Mutex::default(),
             ended: Mutex::default(),
+            retiring: Mutex::default(),
         }
     }
 }
@@ -404,7 +415,11 @@ pub fn projects(app: &AppHandle) -> Vec<PathBuf> {
 /// The pages of the tabs of a project, in every window (none: the pages of no project).
 fn pages_of_set(app: &AppHandle, root: Option<&Path>) -> Vec<String> {
     with_tabs(app, |w| {
-        w.values().flat_map(|win| win.sets.iter()).filter(|s| s.project.as_deref() == root).flat_map(|s| s.pages.clone()).collect()
+        w.values()
+            .flat_map(|win| win.sets.iter())
+            .filter(|s| s.project.as_deref() == root)
+            .flat_map(|s| s.pages.iter().chain(s.no_file.iter()).cloned())
+            .collect()
     })
 }
 
@@ -424,9 +439,14 @@ pub fn page_of(app: &AppHandle, file: &Path) -> Option<String> {
     pages.into_iter().find(|p| host(app).path(app, p).as_deref() == Some(file))
 }
 
-/// A tab's name: the page's own (a history), else the app's.
+/// A tab's name: the page's own (a history; a page of no file, its project's folder), else the app's.
 fn title_of(app: &AppHandle, page: &str) -> String {
-    let own = with_tabs(app, |w| w.values().flat_map(|win| win.sets.iter()).find_map(|s| s.titles.get(page).cloned()));
+    let own = with_tabs(app, |w| {
+        w.values().flat_map(|win| win.sets.iter()).find_map(|s| {
+            let folder = || s.project.as_deref().and_then(Path::file_name).map(|n| n.to_string_lossy().into_owned());
+            if s.no_file.as_deref() == Some(page) { folder() } else { s.titles.get(page).cloned() }
+        })
+    });
     own.unwrap_or_else(|| host(app).title(app, page))
 }
 
@@ -555,8 +575,42 @@ pub fn repaint(app: &AppHandle) {
     }
 }
 
-/// The page made as a tab of the set `window` shows first.
+/// The page made as a tab of the set `window` shows first, in the place of its page of no file if it has one.
 fn add_to(app: &AppHandle, window: &Window, label: &str, url: &str, title: Option<String>) -> tauri::Result<Webview> {
+    let page = make_page(app, window, label, url)?;
+    let replaced = with_tabs(app, |w| w.entry(window.label().to_string()).or_default().insert(label, title));
+    if let Some(replaced) = replaced {
+        app.state::<Tabs>().retiring.lock().unwrap().insert(label.to_string(), replaced);
+    }
+    host(app).added(app, window, label);
+    select(app, label);
+    Ok(page)
+}
+
+/// A project of `window` with no tab shown with no file open (`Host::no_file_page`), and brought to the front if
+/// the window shows it.
+fn show_no_file(app: &AppHandle, window: &str, root: &Path) -> Result<(), String> {
+    let url = host(app).no_file_page().ok_or_else(|| format!("{}: no file to open", root.display()))?;
+    let window = app.get_window(window).ok_or_else(|| format!("{window}: no such window"))?;
+    let state = app.state::<Tabs>();
+    let label = format!("nofile-{}", state.next.fetch_add(1, Ordering::Relaxed) + 1);
+    let page = make_page(app, &window, &label, url).map_err(|e| e.to_string())?;
+    let (kept, shown) = with_tabs(app, |w| {
+        let win = w.entry(window.label().to_string()).or_default();
+        (win.show_no_file(root, &label), win.shown() == Some(root))
+    });
+    if !kept {
+        let _ = page.close();
+        return Err(format!("{}: not in the window", root.display()));
+    }
+    if shown {
+        select(app, &label);
+    }
+    Ok(())
+}
+
+/// A page made in `window`, as big as it, behind the one in view till it is drawn.
+fn make_page(app: &AppHandle, window: &Window, label: &str, url: &str) -> tauri::Result<Webview> {
     let size = window.inner_size()?.to_logical::<f64>(window.scale_factor()?);
     let state = app.state::<Tabs>();
     // at the start, the pages after the first are made empty and loaded one at a time once the windows are there
@@ -590,9 +644,6 @@ fn add_to(app: &AppHandle, window: &Window, label: &str, url: &str, title: Optio
     if !later {
         show_after_a_while(app, label, None);
     }
-    with_tabs(app, |w| w.entry(window.label().to_string()).or_default().insert(label, title));
-    host(app).added(app, window, label);
-    select(app, label);
     Ok(page)
 }
 
@@ -893,6 +944,14 @@ fn memory_used() -> u64 {
 
 /// A page drawn (`page_ready`, or the wait for it over): shown when its tab is in front.
 pub fn ready(app: &AppHandle, page: &str) {
+    let retired = app.state::<Tabs>().retiring.lock().unwrap().remove(page);
+    if let Some(retired) = retired {
+        host(app).closed(app, &retired);
+        app.state::<Tabs>().ready.lock().unwrap().remove(&retired);
+        if let Some(webview) = app.get_webview(&retired) {
+            let _ = webview.close();
+        }
+    }
     let Some(window) = window_of(app, page) else {
         return;
     };
@@ -1204,7 +1263,8 @@ pub fn remove(app: &AppHandle, page: &str) {
     let Some(window_label) = window_of(app, page) else {
         return;
     };
-    let removed = with_tabs(app, |w| w.get_mut(&window_label).map(|win| win.remove(page)));
+    let keep = host(app).no_file_page().is_some() && host(app).windows(app) != Windows::PerPage;
+    let removed = with_tabs(app, |w| w.get_mut(&window_label).map(|win| win.remove(page, keep)));
     let Some(removed) = removed else {
         return;
     };
@@ -1213,7 +1273,12 @@ pub fn remove(app: &AppHandle, page: &str) {
     if let Some(webview) = app.get_webview(page) {
         let _ = webview.close();
     }
-    if removed.empty {
+    if let Some(root) = removed.emptied {
+        if let Err(e) = show_no_file(app, &window_label, &root) {
+            eprintln!("{e}");
+        }
+        changed(app, &window_label);
+    } else if removed.empty {
         // closed by hand, tab by tab: it is not opened again at the next start
         let state = app.state::<Tabs>();
         state.windows.lock().unwrap().remove(&window_label);
@@ -1455,11 +1520,16 @@ fn restore_project(app: &AppHandle, root: &Path) -> Result<(), String> {
     let layout = host.layout(app, root);
     let mut files: Vec<PathBuf> = layout.files.iter().filter(|f| f.is_file()).cloned().collect();
     if files.is_empty() {
-        match host.first_file(app, root)? {
-            Some(file) => files.push(file),
-            None => {
+        match host.first_file(app, root) {
+            Ok(Some(file)) => files.push(file),
+            Ok(None) => {
                 host.open(app, root, None)?;
                 return Ok(());
+            }
+            // nothing to open it with: the project with no file open, where the app has such a page
+            Err(e) => {
+                let window = window_of_project(app, root).filter(|_| host.no_file_page().is_some()).ok_or(e)?;
+                return show_no_file(app, &window, root);
             }
         }
     }

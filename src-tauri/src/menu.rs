@@ -154,6 +154,9 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
             &item("cite-key", "Cite as [@key]", Some("CmdOrCtrl+."))?,
             &item("check", "Check Citations…", None)?,
             &separator()?,
+            // a line in the project's notes, dated, linked to the cursor's place (View ▸ Show Notes shows them)
+            &item("note-here", "Add Note Here", Some("Alt+Shift+CmdOrCtrl+N"))?,
+            &separator()?,
             // the selection or the paragraph read, or the reading stopped (the command of Preferences ▸ Read Aloud;
             // none set: off); macOS's own key for speaking there
             &MenuItem::with_id(
@@ -204,7 +207,6 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
                 &item("pdf-beside", "Show PDF", Some("Alt+Shift+CmdOrCtrl+P"))?,
                 // the project's notes, as the preview and the PDF are shown (notes.rs)
                 &item("notes-pane", "Show Notes", Some("Alt+CmdOrCtrl+N"))?,
-                &item("note-here", "Add Note Here", Some("Alt+Shift+CmdOrCtrl+N"))?,
                 // the text drawn as its preview but where the cursor is (Settings ▸ Editor, the toolbar's M↓), ticked when on
                 &CheckMenuItem::with_id(app, "figures-inline", "Live Preview", true, crate::settings::get().inline_figures, None::<&str>)?,
                 // the text's preview and PDF beside it, or in tabs of their own (a small screen: panetabs.rs), or so only
@@ -258,7 +260,6 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
                 &item("pdf-beside", "Show PDF", Some("Alt+Shift+CmdOrCtrl+P"))?,
                 // the project's notes, as the preview and the PDF are shown (notes.rs)
                 &item("notes-pane", "Show Notes", Some("Alt+CmdOrCtrl+N"))?,
-                &item("note-here", "Add Note Here", Some("Alt+Shift+CmdOrCtrl+N"))?,
                 // the text drawn as its preview but where the cursor is (Settings ▸ Editor, the toolbar's M↓), ticked when on
                 &CheckMenuItem::with_id(app, "figures-inline", "Live Preview", true, crate::settings::get().inline_figures, None::<&str>)?,
                 // the text's preview and PDF beside it, or in tabs of their own (a small screen: panetabs.rs), or so only

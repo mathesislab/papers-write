@@ -852,6 +852,8 @@
       // the pane shown says what ⌘-click does
       ...(markdown ? [MenuItem.new({ text: `Show in Preview${where === "Preview" ? click : ""}`, action: () => void showInPreview() })] : []),
       MenuItem.new({ text: `Show in PDF${where === "PDF" ? click : ""}`, enabled: !!path, action: () => void showInPdf() }),
+      // a line in the project's notes, linked here (Edit ▸ Add Note Here)
+      MenuItem.new({ text: "Add Note Here", enabled: !!path, action: () => void noteHere() }),
       PredefinedMenuItem.new({ item: "Separator" }),
       PredefinedMenuItem.new({ item: "Cut" }),
       PredefinedMenuItem.new({ item: "Copy" }),

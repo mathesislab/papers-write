@@ -373,7 +373,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
             &item("build", "Build", Some("Shift+CmdOrCtrl+B"))?,
             &item(
                 "build-show",
-                "Build and Show PDF",
+                "Build and Show",
                 Some("Alt+Shift+CmdOrCtrl+B"),
             )?,
             &separator()?,

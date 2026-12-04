@@ -1,10 +1,10 @@
 <script lang="ts">
   import { showMenu } from "papers-write/project";
-  // The builds of a document, over its editor: Build (⇧⌘B), Build and Show PDF (⌥⇧⌘B) and Marked-up PDF… of the Build
+  // The builds of a document, over its editor: Build (⇧⌘B), Build and Show (⌥⇧⌘B) and Marked-up PDF… of the Build
   // menu come to `run`. The document is written first (`flush`), then the backend runs texmark or Quarto (and for the marked-up
   // PDF latexdiff and latexmk; for a .tex document latexmk, and latexdiff) and tells only the status: `build-status`, shown in the foot of the window, where it stays: a split button
   // (Build, Building…, Built 14:02, Build failed) whose click builds and shows the PDF, its ▾ the builds to choose
-  // from (Build, Build and Show PDF, Marked-up PDF…, Show PDF), and a button for the errors when there are some. A failure, or LaTeX errors in a PDF that was made, are listed in a sheet with the log's
+  // from (Build, Build and Show, Marked-up PDF…, Show PDF), and a button for the errors when there are some. A failure, or LaTeX errors in a PDF that was made, are listed in a sheet with the log's
   // path. The marked-up PDF asks first which earlier version: the tags and the last commits of the file in git, or
   // another file. The error of a .tex document at one of its own lines (`here`), or of a Markdown build at the line it
   // was matched to (`md_line`), is a button: it takes the cursor to the line (`ongoto`).
@@ -25,6 +25,8 @@
     state: "building" | "done" | "failed" | "external" | "kept";
     seconds: number | null;
     pdf: string | null;
+    /** the output made when it is no PDF (HTML, slides, PowerPoint) */
+    output: string | null;
     log: string | null;
     errors: LatexError[];
     message: string | null;
@@ -107,23 +109,59 @@
       (status?.state === "external"
         ? `${status.message ?? ""}. Show the PDF (⌥⇧⌘B)`
         : status?.state === "done"
-          ? `Made in ${status.seconds?.toFixed(1)} s. Build and Show PDF (⌥⇧⌘B)`
-          : "Build and Show PDF (⌥⇧⌘B)") +
+          ? `Made in ${status.seconds?.toFixed(1)} s. Build and Show (⌥⇧⌘B)`
+          : "Build and Show (⌥⇧⌘B)") +
         `\nBuild (⇧⌘B) runs: ${profiles?.active ? commandOf(profiles.active) : "this document"}` +
         (profiles?.background ? `\nIn the background: ${commandOf(profiles.background.name)} (${BACKGROUND[profiles.background.state]})` : ""),
     ),
   );
 
-  /** The ▾ beside the button: the builds to choose from, and the PDF made last. */
+  /** A format's name in the menu: `revealjs` as "HTML (reveal.js)", an extension's (`talk-revealjs`) with its name. */
+  function formatName(format: string): string {
+    const NAMES: Record<string, string> = {
+      pdf: "PDF",
+      html: "HTML",
+      revealjs: "HTML (reveal.js)",
+      beamer: "PDF (Beamer)",
+      typst: "PDF (Typst)",
+      pptx: "PowerPoint",
+      docx: "Word",
+      odt: "OpenDocument",
+      epub: "EPUB",
+      latex: "LaTeX",
+      gfm: "Markdown",
+    };
+    const dash = format.lastIndexOf("-");
+    const base = format.slice(dash + 1);
+    const name = NAMES[base] ?? base;
+    return dash < 0 ? name : `${name}, ${format.slice(0, dash)}`;
+  }
+
+  type Outputs = { outputs: string[]; chosen: string };
+
+  /** The ▾ beside the button: the builds to choose from, the output Build makes, and what was made last. */
   async function menu(e: MouseEvent) {
     const at = (e.currentTarget as HTMLElement).getBoundingClientRect();
     const pdf = status?.state === "done" ? status.pdf : null;
+    const output = status?.state === "done" ? status.output : null;
+    const outputs = await invoke<Outputs>("build_outputs").catch(() => null);
+    const choose = async (to: string) => void (await request("set_build_output", { to }));
     const items = await Promise.all([
       MenuItem.new({ text: "Build", accelerator: "Shift+CmdOrCtrl+B", action: () => void run("build") }),
-      MenuItem.new({ text: "Build and Show PDF", accelerator: "Alt+Shift+CmdOrCtrl+B", action: () => void run("build-show") }),
+      MenuItem.new({ text: "Build and Show", accelerator: "Alt+Shift+CmdOrCtrl+B", action: () => void run("build-show") }),
+      ...(outputs && outputs.outputs.length > 1
+        ? [
+            PredefinedMenuItem.new({ item: "Separator" }),
+            MenuItem.new({ text: "Output", enabled: false }),
+            ...outputs.outputs.map((to) => CheckMenuItem.new({ text: formatName(to), checked: to === outputs.chosen, action: () => void choose(to) })),
+          ]
+        : []),
       PredefinedMenuItem.new({ item: "Separator" }),
       MenuItem.new({ text: "Marked-up PDF…", action: () => void run("marked-up") }),
       ...(pdf ? [MenuItem.new({ text: "Show PDF", action: () => void request("open_document", { path: pdf }) })] : []),
+      ...(output
+        ? [MenuItem.new({ text: output.endsWith(".html") ? "Open in Browser" : "Show Output", action: () => void request("open_output", { path: output }) })]
+        : []),
       ...(await profileItems()),
     ]);
     await showMenu(await Menu.new({ items }), new LogicalPosition(at.left, at.top));
@@ -253,7 +291,7 @@
         </svg>
       {/if}{label}
     </button>
-    <button class="more" onclick={menu} title="Build, Build and Show PDF, Marked-up PDF…" aria-label="Builds">
+    <button class="more" onclick={menu} title="Build, Build and Show, Marked-up PDF…" aria-label="Builds">
       <svg viewBox="0 0 10 10" width="8" height="8" aria-hidden="true"><path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>
     </button>
   </div>

@@ -63,7 +63,8 @@ struct Queue {
 
 #[derive(Clone, Debug, PartialEq)]
 enum Job {
-    Build { show: bool },
+    /// the document built to the output `to` (a format: `pdf`, `revealjs`, Marp's `html`)
+    Build { show: bool, to: String },
     Diff(Earlier),
     /// a build profile's command, run in its project's folder (`profiles.rs`)
     Profile { profile: Profile, root: PathBuf, show: bool },
@@ -160,6 +161,8 @@ pub struct Status {
     pub seconds: Option<f64>,
     /// the PDF, when there is one
     pub pdf: Option<String>,
+    /// the output made when it is no PDF (an HTML page, slides, a PowerPoint file)
+    pub output: Option<String>,
     /// the LaTeX log
     pub log: Option<String>,
     pub errors: Vec<LatexError>,
@@ -481,6 +484,7 @@ fn finish(
             message
         },
         errors,
+        output: None,
     }
 }
 
@@ -546,19 +550,97 @@ fn mark_here(status: &mut Status, name: &str) {
     }
 }
 
-/// `file` built into its build folder: see the module.
-pub fn run_build(file: &Path) -> Status {
+/// `file` built to the output `to` (one of `outputs_of`): a PDF into its build folder, another output (Quarto's HTML,
+/// Marp's HTML or PowerPoint) where its tool puts it. texmark and latexmk make PDFs only.
+pub fn run_build_to(file: &Path, to: &str) -> Status {
     match kind_of(file) {
         Some(Kind::Latex) => run_latex_build(file),
-        Some(Kind::Quarto) => run_quarto_build(file),
-        Some(Kind::Marp) => run_marp_build(file),
+        Some(Kind::Quarto) => run_quarto_build(file, to),
+        Some(Kind::Marp) => run_marp_build(file, to),
         _ => run_texmark_build(file),
+    }
+}
+
+/// The outputs `file` can be built to, the first its default: Quarto's formats of its front matter (a PDF without
+/// any), Marp's PDF, HTML and PowerPoint, else a PDF.
+pub fn outputs_of(file: &Path) -> Vec<String> {
+    match kind_of(file) {
+        Some(Kind::Quarto) => {
+            let formats = fs::read_to_string(file).map(|t| write_core::frontmatter::formats(&t)).unwrap_or_default();
+            if formats.is_empty() { vec!["pdf".into()] } else { formats }
+        }
+        Some(Kind::Marp) => ["pdf", "html", "pptx"].map(String::from).to_vec(),
+        _ => vec!["pdf".into()],
+    }
+}
+
+/// The file extension of what the format `format` makes: an extension's format by the one it is made from
+/// (`talk-revealjs`: `revealjs`, an HTML page).
+pub fn extension_of(format: &str) -> &'static str {
+    match format.rsplit('-').next().unwrap_or(format) {
+        "pdf" | "beamer" | "typst" => "pdf",
+        "pptx" => "pptx",
+        "docx" => "docx",
+        "odt" => "odt",
+        "epub" => "epub",
+        "latex" => "tex",
+        "gfm" | "commonmark" | "markdown" => "md",
+        _ => "html",
+    }
+}
+
+/// The output chosen for `file` in the Build menu, if it can still make it; else its first.
+fn output_chosen(app: &AppHandle, file: &Path) -> String {
+    let outputs = outputs_of(file);
+    let chosen = crate::projects::with_saved(app, |saved| saved.outputs.get(file).cloned());
+    chosen.filter(|c| outputs.contains(c)).unwrap_or_else(|| outputs[0].clone())
+}
+
+/// The outputs of a document, and the one Build makes.
+#[derive(Serialize)]
+pub struct Outputs {
+    pub outputs: Vec<String>,
+    pub chosen: String,
+}
+
+/// The outputs the page's document can be built to (the Build menu).
+#[tauri::command]
+pub fn build_outputs(window: Webview) -> Result<Outputs, String> {
+    let file = document_of(&window)?;
+    let chosen = output_chosen(window.app_handle(), &file);
+    Ok(Outputs { outputs: outputs_of(&file), chosen })
+}
+
+/// The output Build makes of the page's document, chosen in the Build menu.
+#[tauri::command]
+pub fn set_build_output(window: Webview, to: String) -> Result<Outputs, String> {
+    let file = document_of(&window)?;
+    crate::projects::with_saved(window.app_handle(), |saved| saved.outputs.insert(file.clone(), to));
+    build_outputs(window)
+}
+
+/// An output that is no PDF opened in its own app (the browser for HTML): Build ▸ Show Output, Open in Browser.
+#[tauri::command]
+pub fn open_output(path: String) -> Result<(), String> {
+    tauri_plugin_opener::open_path(&path, None::<&str>).map_err(|e| format!("{path}: {e}"))
+}
+
+/// What a build of an output that is no PDF came to: done when the command succeeded and wrote `output` now.
+fn finish_output(ok: bool, output: &Path, start: SystemTime, took: Duration, message: String) -> Status {
+    let made = ok && modified_since(output, start);
+    Status {
+        what: "build",
+        state: if made { "done" } else { "failed" },
+        seconds: Some(took.as_secs_f64()),
+        output: made.then(|| s(output)),
+        message: (!made).then_some(message),
+        ..Default::default()
     }
 }
 
 /// `file` (a Markdown document) into its build folder by Quarto, to a PDF; its LaTeX, and the log of a failure, moved
 /// there from beside the document.
-fn run_quarto_build(file: &Path) -> Status {
+fn run_quarto_build(file: &Path, to: &str) -> Status {
     let (Some(folder), Some(name), Some(stem)) = (file.parent(), file.file_name(), file.file_stem()) else {
         return failed("build", format!("{}: not a file", file.display()));
     };
@@ -567,6 +649,17 @@ fn run_quarto_build(file: &Path) -> Status {
         Ok(t) => t,
         Err(e) => return failed("build", e),
     };
+    // an output that is no PDF (HTML, reveal.js slides): rendered beside the document, where Quarto puts it and where
+    // its images are found from
+    if extension_of(to) != "pdf" {
+        let output = folder.join(format!("{stem}.{}", extension_of(to)));
+        let (start, clock) = (SystemTime::now() - Duration::from_secs(1), Instant::now());
+        let args: Vec<String> = ["render", &name, "--to", to].iter().map(|s| s.to_string()).collect();
+        return match run(&quarto, &args, folder) {
+            Ok(out) => finish_output(out.status.success(), &output, start, clock.elapsed(), format!("quarto failed:\n{}", tail(&out.stderr, &out.stdout))),
+            Err(e) => failed("build", e),
+        };
+    }
     // what Quarto writes beside the document
     let (tex_here, log_here, aux_here) = (folder.join(format!("{stem}.tex")), folder.join(format!("{stem}.log")), folder.join(format!("{stem}.aux")));
     if tex_here.exists() {
@@ -577,7 +670,7 @@ fn run_quarto_build(file: &Path) -> Status {
     }
     let build = project::build_dir_of(file);
     let (start, clock) = (SystemTime::now() - Duration::from_secs(1), Instant::now());
-    let out = run(&quarto, &quarto_args(&name, "pdf", &s(&build)), folder);
+    let out = run(&quarto, &quarto_args(&name, to, &s(&build)), folder);
     let took = clock.elapsed();
     let (tex, log, pdf) = (build.join(format!("{stem}.tex")), build.join(format!("{stem}.log")), build.join(format!("{stem}.pdf")));
     for (here, there) in [(&tex_here, &tex), (&log_here, &log)] {
@@ -607,8 +700,18 @@ fn marp_args(input: &str, pdf: &str) -> Vec<String> {
     ["--pdf", "--allow-local-files", input, "-o", pdf].iter().map(|s| s.to_string()).collect()
 }
 
+/// The arguments of the Marp CLI for the output `to` that is no PDF (`html`, `pptx`): `input` to the file `output`.
+fn marp_output_args(input: &str, to: &str, output: &str) -> Vec<String> {
+    let mut args: Vec<String> = Vec::new();
+    if to == "pptx" {
+        args.push("--pptx".into());
+    }
+    args.extend(["--allow-local-files", input, "-o", output].map(String::from));
+    args
+}
+
 /// `file` (a deck of Marp slides) into its build folder by the Marp CLI, to a PDF; what Marp said kept as its log.
-fn run_marp_build(file: &Path) -> Status {
+fn run_marp_build(file: &Path, to: &str) -> Status {
     let (Some(folder), Some(name), Some(stem)) = (file.parent(), file.file_name(), file.file_stem()) else {
         return failed("build", format!("{}: not a file", file.display()));
     };
@@ -623,6 +726,14 @@ fn run_marp_build(file: &Path) -> Status {
     }
     let (log, pdf) = (build.join(format!("{stem}.log")), build.join(format!("{stem}.pdf")));
     let (start, clock) = (SystemTime::now() - Duration::from_secs(1), Instant::now());
+    if to != "pdf" {
+        // HTML beside the document (its images found from there), PowerPoint in the build folder
+        let output = if to == "html" { folder.join(format!("{stem}.html")) } else { build.join(format!("{stem}.{}", extension_of(to))) };
+        return match run(&marp, &marp_output_args(&name.to_string_lossy(), to, &s(&output)), folder) {
+            Ok(out) => finish_output(out.status.success(), &output, start, clock.elapsed(), format!("marp failed:\n{}", tail(&out.stderr, &out.stdout))),
+            Err(e) => failed("build", e),
+        };
+    }
     let out = run(&marp, &marp_args(&name.to_string_lossy(), &s(&pdf)), folder);
     let took = clock.elapsed();
     match out {
@@ -859,8 +970,8 @@ fn request(app: &AppHandle, window: &Webview, file: PathBuf, job: Job) {
         let queue = builds.entry(file.clone()).or_default();
         if queue.running {
             queue.pending = Some(match (queue.pending.take(), job) {
-                (Some(Job::Build { show: a }), Job::Build { show: b }) => {
-                    Job::Build { show: a || b }
+                (Some(Job::Build { show: a, .. }), Job::Build { show: b, to }) => {
+                    Job::Build { show: a || b, to }
                 }
                 (Some(Job::Profile { show: a, .. }), Job::Profile { profile, root, show: b }) => {
                     Job::Profile { profile, root, show: a || b }
@@ -890,17 +1001,25 @@ fn request(app: &AppHandle, window: &Webview, file: PathBuf, job: Job) {
                 },
             );
             let status = match &job {
-                Job::Build { .. } => run_build(&file),
+                Job::Build { to, .. } => run_build_to(&file, to),
                 Job::Diff(earlier) => run_diff(&file, earlier),
                 Job::Profile { profile, root, .. } => run_profile(profile, root),
             };
-            let show = matches!(job, Job::Build { show: true } | Job::Diff(_) | Job::Profile { show: true, .. });
+            let show = matches!(job, Job::Build { show: true, .. } | Job::Diff(_) | Job::Profile { show: true, .. });
             if show
                 && status.state != "failed"
                 && let Some(pdf) = &status.pdf
                 && let Err(e) = documents::open_file(&app, Path::new(pdf))
             {
                 eprintln!("{e}");
+            }
+            // an output that is no PDF (HTML, slides, PowerPoint): in its own app, the browser for HTML
+            if show
+                && status.state != "failed"
+                && let Some(output) = &status.output
+                && let Err(e) = tauri_plugin_opener::open_path(output, None::<&str>)
+            {
+                eprintln!("{output}: {e}");
             }
             tell(&app, &label, status);
             let queues = app.state::<Builds>();
@@ -927,7 +1046,7 @@ fn document_of(window: &Webview) -> Result<PathBuf, String> {
     }
 }
 
-/// Build (⇧⌘B), or with `show` Build and Show PDF (⌥⇧⌘B). The page has written the document. With a build profile
+/// Build (⇧⌘B), or with `show` Build and Show (⌥⇧⌘B). The page has written the document. With a build profile
 /// active (`profiles.rs`: Build with), what it says: its command run (one at a time per project), or nothing but its
 /// PDF shown; without, the document in front built by texmark, Quarto or latexmk.
 #[tauri::command]
@@ -961,7 +1080,8 @@ pub fn build(app: AppHandle, window: Webview, show: bool) -> Result<(), String> 
                 return Ok(());
             }
         }
-        request(&app, &window, file, Job::Build { show });
+        let to = output_chosen(&app, &file);
+        request(&app, &window, file, Job::Build { show, to });
         return Ok(());
     };
     let profile = profile.for_document_with(&root, &file, &crate::profiles::tools())?;
@@ -1202,6 +1322,13 @@ mod tests {
         fs::write(&deck, "---\nmarp: true\n---\n\n# Slide\n").unwrap();
         assert_eq!(kind_of(&deck), Some(Kind::Marp));
         assert_eq!(marp_args("deck.md", "build/deck.pdf"), ["--pdf", "--allow-local-files", "deck.md", "-o", "build/deck.pdf"]);
+        assert_eq!(outputs_of(&deck), ["pdf", "html", "pptx"]);
+        assert_eq!(marp_output_args("deck.md", "pptx", "build/deck.pptx"), ["--pptx", "--allow-local-files", "deck.md", "-o", "build/deck.pptx"]);
+        let talk = dir.join("talk.qmd");
+        fs::write(&talk, "---\nformat:\n  talk-revealjs:\n    theme: x\n  pdf: default\n---\n").unwrap();
+        assert_eq!(outputs_of(&talk), ["talk-revealjs", "pdf"]);
+        assert_eq!(extension_of("talk-revealjs"), "html");
+        assert_eq!(extension_of("beamer"), "pdf");
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -1324,7 +1451,7 @@ mod tests {
         )
         .unwrap();
 
-        let built = run_build(&paper);
+        let built = run_build_to(&paper, "pdf");
         println!(
             "build: {} in {:.1} s, pdf {:?}, errors {:?}, {:?}",
             built.state,
@@ -1409,11 +1536,11 @@ mod tests {
         git(&["commit", "-q", "-m", "First"]);
         git(&["tag", "v1"]);
         fs::write(&paper, text.replace("Ice sheets matter", "Ice sheets matter a lot")).unwrap();
-        let built = run_build(&paper);
+        let built = run_build_to(&paper, "pdf");
         println!("build: {} in {:.1} s, pdf {:?}, errors {:?}, {:?}", built.state, built.seconds.unwrap_or(0.0), built.pdf, built.errors, built.message);
         assert_eq!(built.state, "done");
         assert!(dir.join("build/paper.pdf").is_file());
-        let again = run_build(&paper);
+        let again = run_build_to(&paper, "pdf");
         println!("build again: {:.1} s", again.seconds.unwrap_or(0.0));
         let diffed = run_diff(&paper, &Earlier::Git { rev: "v1".into(), label: "v1".into() });
         println!("diff: {} in {:.1} s, pdf {:?}, errors {:?}, {:?}", diffed.state, diffed.seconds.unwrap_or(0.0), diffed.pdf, diffed.errors, diffed.message);
@@ -1421,7 +1548,7 @@ mod tests {
         assert!(dir.join("build/diff/paper-diff-v1.pdf").is_file());
         // an error at its line
         fs::write(&paper, text.replace("Ice sheets", "Ice \\oops sheets")).unwrap();
-        let broken = run_build(&paper);
+        let broken = run_build_to(&paper, "pdf");
         println!("broken: {} {:?}", broken.state, broken.errors);
         assert_eq!(broken.state, "failed");
         assert!(broken.errors.iter().any(|e| e.here && e.line == Some(4)));
@@ -1439,7 +1566,7 @@ mod tests {
         let paper = dir.join("p.md");
         fs::write(&paper, "---\ntitle: Sample\nbibliography: r.bib\n---\n\n# Intro\n\nSome **bold** text and *emph* with a citation [@key1] in the first paragraph.\n\nThis paragraph has an \\undefinedmacro problem and more words to follow after it.\n\nThe equation is $a = \\badmath{b}$ in the middle of a sentence here.\n\nFinal paragraph with nothing wrong.\n").unwrap();
         fs::write(dir.join("r.bib"), "@article{key1, author={A, B}, title={T}, year={2000}, journal={J}}\n").unwrap();
-        let built = run_build(&paper);
+        let built = run_build_to(&paper, "pdf");
         println!("{:?}", built.errors);
         assert_eq!(built.errors.len(), 2, "{:?}", built.errors);
         assert_eq!(built.errors[0].md_line, Some(10));
@@ -1454,7 +1581,7 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         let paper = dir.join("p.qmd");
         fs::write(&paper, "---\ntitle: Sample\n---\n\n# Intro {#sec-intro}\n\nSee @eq-a in @sec-intro.\n\n$$\na = b\n$$ {#eq-a}\n").unwrap();
-        let built = run_build(&paper);
+        let built = run_build_to(&paper, "pdf");
         assert_eq!(built.state, "done", "{built:?}");
         assert_eq!(built.pdf.as_deref(), Some(s(&dir.join("build/p.pdf")).as_str()));
         // the LaTeX kept in the build folder, nothing left beside the document
@@ -1462,7 +1589,7 @@ mod tests {
         assert!(!dir.join("p.tex").exists() && !dir.join("p.log").exists() && !dir.join("p.aux").exists());
 
         fs::write(&paper, "---\ntitle: Sample\n---\n\n# Intro\n\nSome text.\n\nThis paragraph has an \\undefinedmacro problem in it.\n").unwrap();
-        let built = run_build(&paper);
+        let built = run_build_to(&paper, "pdf");
         assert_eq!(built.state, "failed", "{built:?}");
         assert_eq!(built.errors.first().and_then(|e| e.md_line), Some(9), "{:?}", built.errors);
         assert!(dir.join("build/p.log").is_file() && !dir.join("p.tex").exists() && !dir.join("p.log").exists());
@@ -1478,7 +1605,7 @@ mod tests {
 
         // a .tex of the user's beside it: not written over
         fs::write(dir.join("p.tex"), "mine").unwrap();
-        let built = run_build(&paper);
+        let built = run_build_to(&paper, "pdf");
         assert!(built.message.as_deref().is_some_and(|m| m.contains("rename or move it")), "{built:?}");
         assert_eq!(fs::read_to_string(dir.join("p.tex")).unwrap(), "mine");
         let _ = fs::remove_dir_all(&dir);

@@ -128,6 +128,9 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             settings::toggle_live_preview,
+            build::build_outputs,
+            build::set_build_output,
+            build::open_output,
             undo::history_read,
             undo::history_write,
             panetabs::pdf_tab_show,

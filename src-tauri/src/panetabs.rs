@@ -229,7 +229,20 @@ pub fn page_path(app: AppHandle, page: String) -> Option<String> {
     documents::path_of(&app, &page).map(|p| p.to_string_lossy().into_owned())
 }
 
-/// A tab gone: a preview's forgotten.
+/// A tab gone: a preview's forgotten. A preview's tab closed (not the app quitting): its text told, which keeps it
+/// as not shown (else the text, opened again, made its preview again).
 pub fn closed(app: &AppHandle, page: &str) {
-    app.state::<PaneTabs>().previews.lock().unwrap().retain(|text, preview| text != page && preview != page);
+    let mut texts = Vec::new();
+    app.state::<PaneTabs>().previews.lock().unwrap().retain(|text, preview| {
+        if preview == page {
+            texts.push(text.clone());
+        }
+        text != page && preview != page
+    });
+    if crate::tabs::is_quitting(app) {
+        return;
+    }
+    for text in texts {
+        let _ = app.emit_to(EventTarget::webview(&text), "preview-tab-closed", ());
+    }
 }

@@ -20,6 +20,8 @@
     level?: Level | null;
     /** its folder is gone: the tile is faded */
     missing?: boolean;
+    /** the window's loose files, not a project: an icon rather than letters, not dragged */
+    loose?: boolean;
     /** the tooltip; else the name and the detail */
     tooltip?: string;
   };
@@ -136,7 +138,7 @@
       class:dragging={drag?.moved && drag.id === item.id}
       class:sliding={drag?.moved && drag.id !== item.id}
       style:transform={offset(i) ? `translateY(${offset(i)}px)` : undefined}
-      onpointerdown={(e) => press(e, item.id)}
+      onpointerdown={(e) => !item.loose && press(e, item.id)}
       onpointermove={move}
       onpointerup={release}
       onpointercancel={() => (drag = null)}
@@ -150,7 +152,11 @@
         style:background={cssOf(item.colour) ?? "var(--tile-none)"}
         style:--level={item.level ? `var(--level-${item.level}, var(--due-${{ ok: "far", soon: "near", near: "close", due: "due" }[item.level]}))` : null}
       >
-        <span class="name" style:font-size="{name.size}px">{#each name.lines as line}<span>{line}</span>{/each}</span>
+        {#if item.loose}
+          <svg class="loose" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6" /><path d="M8 20h8M12 16v4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /></svg>
+        {:else}
+          <span class="name" style:font-size="{name.size}px">{#each name.lines as line}<span>{line}</span>{/each}</span>
+        {/if}
         {#if item.detail}<span class="detail">{#each item.detail.split("\n") as line}<span>{line}</span>{/each}</span>{/if}
       </span>
     </button>

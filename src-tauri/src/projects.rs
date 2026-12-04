@@ -38,6 +38,8 @@ pub struct Tile {
     /// the main document's words and its open suggestions
     detail: Option<String>,
     missing: bool,
+    /// the window's loose files (tabs of no project), not a project
+    loose: bool,
 }
 
 /// The project of a window's document.
@@ -179,6 +181,7 @@ fn tile(root: &Path, current: bool) -> Tile {
             current,
             detail: detail(&project),
             missing: false,
+            loose: false,
         },
         Err(_) => Tile {
             id: s(root),
@@ -188,6 +191,7 @@ fn tile(root: &Path, current: bool) -> Tile {
             current,
             detail: None,
             missing: true,
+            loose: false,
         },
     }
 }
@@ -237,12 +241,33 @@ pub fn project_list(app: AppHandle, window: Webview) -> Vec<Offered> {
 #[tauri::command]
 pub async fn project_bar(app: AppHandle, window: Webview) -> Bar {
     let project = crate::tabs::project_of_page(&app, window.label()).and_then(|root| Project::read(&root).ok());
-    let Some(project) = project else {
-        return Bar { current: None, tiles: Vec::new() };
+    let roots = with_saved(&app, |saved| saved.bar.clone());
+    let loose_tile = |current: bool| Tile {
+        id: String::new(),
+        name: "Loose Files".into(),
+        short: None,
+        colour: Colour::None,
+        current,
+        detail: None,
+        missing: false,
+        loose: true,
     };
-    let mut roots = with_saved(&app, |saved| saved.bar.clone());
+    let Some(project) = project else {
+        // a tab of no project: the loose files of its window, their tile the current one
+        if crate::tabs::window_of(&app, window.label()).is_none() {
+            return Bar { current: None, tiles: Vec::new() };
+        }
+        let mut tiles: Vec<Tile> = roots.iter().map(|root| tile(root, false)).collect();
+        tiles.push(loose_tile(true));
+        return Bar { current: Some(Current { root: String::new(), name: "Loose Files".into(), colour: Colour::None }), tiles };
+    };
+    let mut roots = roots;
     if !roots.contains(&project.root) {
         roots.push(project.root.clone());
+    }
+    let mut tiles: Vec<Tile> = roots.iter().map(|root| tile(root, *root == project.root)).collect();
+    if crate::tabs::has_loose(&app, window.label()) {
+        tiles.push(loose_tile(false));
     }
     Bar {
         current: Some(Current {
@@ -250,7 +275,7 @@ pub async fn project_bar(app: AppHandle, window: Webview) -> Bar {
             name: project.name(),
             colour: colour_of(&project),
         }),
-        tiles: roots.iter().map(|root| tile(root, *root == project.root)).collect(),
+        tiles,
     }
 }
 
@@ -258,6 +283,10 @@ pub async fn project_bar(app: AppHandle, window: Webview) -> Bar {
 /// (tabs.rs: its tabs as left, or as saved, else its main document).
 #[tauri::command]
 pub fn switch_project(app: AppHandle, root: String) -> Result<(), String> {
+    // the loose files' tile
+    if root.is_empty() {
+        return if crate::tabs::show_loose(&app) { Ok(()) } else { Err("No loose files in this window".into()) };
+    }
     let project = Project::read(Path::new(&root)).map_err(|e| e.to_string())?;
     with_saved(&app, |saved| saved.opened(&project.root));
     crate::tabs::show_project(&app, &project.root, crate::tabs::Target::Front)

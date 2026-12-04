@@ -194,6 +194,7 @@ pub fn run() {
             files::write_text,
             documents::close_project_tabs,
             documents::close_project,
+            documents::toggle_pin,
             documents::print_page,
             preview::preview,
             hover::render_math,

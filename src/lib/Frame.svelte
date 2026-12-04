@@ -81,7 +81,8 @@
   /** the thin bar in the project's colour at the top (Settings ▸ Window) */
   let colourBar = $state(false);
   /** the folder the sidebar shows: the project's, else the file's */
-  const sideRoot = $derived(projects.current?.root ?? (path ? path.slice(0, path.lastIndexOf("/")) : null));
+  // the loose files (current root ""): the folder of the file in front
+  const sideRoot = $derived(projects.current?.root || (path ? path.slice(0, path.lastIndexOf("/")) : null));
   /** the project bar's mode (Settings ▸ Window), and whether it is slid in (on hover) */
   let barMode = $state<"shown" | "hover" | "hidden">("shown");
   let barOpen = $state(false);

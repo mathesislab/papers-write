@@ -1,7 +1,10 @@
 <script lang="ts" module>
   /** A tab: its id (the app's), its name, the tooltip (a path). */
   /** `edited`: changes not saved, a star after the name */
-  export type TabItem = { id: string; title: string; tooltip?: string | null; edited?: boolean };
+  /** a file from outside its project's folder, pinned to the project's tabs ("pinned"), or taken out of a project to
+   *  the loose files ("unpinned") */
+  export type Pin = "pinned" | "unpinned";
+  export type TabItem = { id: string; title: string; tooltip?: string | null; edited?: boolean; pin?: Pin | null };
 </script>
 
 <script lang="ts">
@@ -22,6 +25,7 @@
     onselect,
     onclose,
     onmove,
+    onpin,
     extra,
   }: {
     tabs: TabItem[];
@@ -31,6 +35,8 @@
     onclose: (id: string) => void;
     /** a tab dragged to place `to` among the tabs (none: tabs are not dragged) */
     onmove?: (id: string, to: number) => void;
+    /** a tab's pin clicked: out of its project to the loose files, or back */
+    onpin?: (id: string) => void;
     /** a control of the app's on a tab, before its close button */
     extra?: Snippet<[TabItem]>;
   } = $props();
@@ -114,6 +120,20 @@
         onauxclick={(e) => e.button === 1 && onclose(tab.id)}
         onkeydown={(e) => e.key === "Enter" && onselect(tab.id)}
       >
+        {#if tab.pin}
+          <button
+            class="pin"
+            class:unpinned={tab.pin === "unpinned"}
+            title={tab.pin === "pinned" ? "From outside this project's folder, pinned to it: a click takes it out, to the loose files" : "Taken out of a project: a click puts it back"}
+            aria-label={tab.pin === "pinned" ? `Unpin ${tab.title}` : `Pin ${tab.title} back`}
+            onclick={(e) => {
+              e.stopPropagation();
+              onpin?.(tab.id);
+            }}
+          >
+            <svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true"><path d="M4.5 1.5h3l-.5 3 2 2H3l2-2zM6 6.5V11" fill={tab.pin === "pinned" ? "currentColor" : "none"} stroke="currentColor" stroke-width="1.1" stroke-linejoin="round" /></svg>
+          </button>
+        {/if}
         <span class="name">{tab.title}{#if tab.edited}&nbsp;*{/if}</span>
         {#if extra}
           <!-- a click on the app's control is not a click on the tab -->
@@ -208,6 +228,27 @@
   }
   .extra {
     display: contents;
+  }
+  /* the pin: always shown, the marker of a file from elsewhere */
+  .pin {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: 14px;
+    height: 16px;
+    padding: 0;
+    color: var(--muted);
+    background: none;
+    border: none;
+    border-radius: 4px;
+  }
+  .pin.unpinned {
+    opacity: 0.7;
+  }
+  .pin:hover {
+    color: var(--fg);
+    background: color-mix(in srgb, var(--fg) 12%, transparent);
   }
   .tab.on .close,
   .tab:hover .close,

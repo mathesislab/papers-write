@@ -615,3 +615,12 @@ fn close_all(app: &AppHandle, pages: Vec<String>, closing: Option<PathBuf>) {
 pub fn print_page(window: Webview) -> Result<(), String> {
     window.print().map_err(|e| e.to_string())
 }
+
+/// A tab's pin (papers-tabs: `toggle_pin`): a file from outside its project's folder taken out of the project's tabs,
+/// to the loose files, or put back; what stops it told in a sheet.
+#[tauri::command]
+pub fn toggle_pin(app: AppHandle, label: String) {
+    if let Err(e) = crate::tabs::toggle_pin(&app, &label) {
+        sheet::tell(&app, None, "Pin", e, Level::Warning);
+    }
+}

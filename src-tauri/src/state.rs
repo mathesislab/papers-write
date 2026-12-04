@@ -39,6 +39,8 @@ pub struct Saved {
     /// the output chosen for each source file in the Build menu (a format of its front matter: `revealjs`, `pdf`; Marp's
     /// `html`, `pptx`); none: its first
     pub outputs: BTreeMap<PathBuf, String>,
+    /// the files taken out of a project by their tab's pin, and the project, to put them back
+    pub unpinned: BTreeMap<PathBuf, PathBuf>,
     /// the projects (by folder) whose saves are followed by a build (Build ▸ Also Build on Save), as Build With says
     pub build_on_save: Vec<PathBuf>,
     /// the sidebar of each project, and the last one changed (`sidebars` and `sidebar` in the file)

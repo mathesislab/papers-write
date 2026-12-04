@@ -45,6 +45,17 @@ impl Host for Write {
         write_core::project::find(file)
     }
 
+    fn unpinned_from(&self, app: &AppHandle, file: &Path) -> Option<PathBuf> {
+        crate::projects::with_saved(app, |saved| saved.unpinned.get(file).cloned())
+    }
+
+    fn set_unpinned_from(&self, app: &AppHandle, file: &Path, project: Option<&Path>) {
+        crate::projects::with_saved(app, |saved| match project {
+            Some(root) => saved.unpinned.insert(file.to_path_buf(), root.to_path_buf()),
+            None => saved.unpinned.remove(file),
+        });
+    }
+
     fn windows(&self, _app: &AppHandle) -> Windows {
         if crate::settings::get().tabs { Windows::Shared } else { Windows::PerPage }
     }

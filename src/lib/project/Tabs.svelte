@@ -9,7 +9,7 @@
   import { onMount, type Snippet } from "svelte";
   import TabStrip, { type TabItem } from "./TabStrip.svelte";
 
-  type Tab = { label: string; title: string; path: string | null; edited: boolean; front: boolean };
+  type Tab = { label: string; title: string; path: string | null; edited: boolean; front: boolean; pin: "pinned" | "unpinned" | null };
 
   let { extra }: { extra?: Snippet<[TabItem]> } = $props();
 
@@ -22,7 +22,7 @@
   async function refresh() {
     try {
       const got = await invoke<Tab[]>("tab_strip");
-      tabs = got.map((t) => ({ id: t.label, title: t.title, tooltip: t.path, edited: t.edited }));
+      tabs = got.map((t) => ({ id: t.label, title: t.title, tooltip: t.path, edited: t.edited, pin: t.pin }));
       front = got.find((t) => t.front)?.label ?? me;
     } catch {
       tabs = [];
@@ -66,4 +66,5 @@
   onselect={(label) => invoke("select_tab", { label })}
   onclose={(label) => invoke("close_tab", { label })}
   onmove={moved}
+  onpin={(label) => void invoke("toggle_pin", { label })}
 />

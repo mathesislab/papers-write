@@ -175,7 +175,7 @@ fn tile(root: &Path, current: bool) -> Tile {
             id: s(root),
             name: project.name(),
             short: project.manifest.short.clone(),
-            colour: project.manifest.colour.unwrap_or(Colour::None),
+            colour: colour_of(&project),
             current,
             detail: detail(&project),
             missing: false,
@@ -225,7 +225,7 @@ pub fn project_list(app: AppHandle, window: Webview) -> Vec<Offered> {
             Some(Offered {
                 root: s(&root),
                 name: project.name(),
-                colour: project.manifest.colour.unwrap_or(Colour::None),
+                colour: colour_of(&project),
                 current: current.as_deref() == Some(root.as_path()),
             })
         })
@@ -248,7 +248,7 @@ pub async fn project_bar(app: AppHandle, window: Webview) -> Bar {
         current: Some(Current {
             root: s(&project.root),
             name: project.name(),
-            colour: project.manifest.colour.unwrap_or(Colour::None),
+            colour: colour_of(&project),
         }),
         tiles: roots.iter().map(|root| tile(root, *root == project.root)).collect(),
     }
@@ -301,6 +301,19 @@ pub fn remove_from_bar(app: AppHandle, root: String) {
     changed(&app);
 }
 
+/// A project's colour: as `write.toml` says; a folder opened without one, a colour of its path (the same each time,
+/// nothing written: Project Info's Done writes it).
+fn colour_of(project: &Project) -> Colour {
+    if let Some(colour) = project.manifest.colour {
+        return colour;
+    }
+    if project.root.join(project::MANIFEST).exists() {
+        return Colour::None;
+    }
+    let hash = project.root.to_string_lossy().bytes().fold(0u32, |h, b| h.wrapping_mul(31).wrapping_add(b as u32));
+    Colour::ALL[hash as usize % Colour::ALL.len()]
+}
+
 /// The colours of the projects of the bar.
 fn in_use(app: &AppHandle) -> Vec<Colour> {
     with_saved(app, |saved| saved.bar.clone())
@@ -314,7 +327,8 @@ fn in_use(app: &AppHandle) -> Vec<Colour> {
 pub fn project_card(app: AppHandle, root: String) -> Result<Card, String> {
     let root = PathBuf::from(root);
     let (defined, manifest) = match Project::read(&root) {
-        Ok(project) => (true, project.manifest),
+        // a folder opened without write.toml: its colour as its tile has it
+        Ok(project) => (true, Manifest { colour: Some(colour_of(&project)).filter(|c| *c != Colour::None).or(project.manifest.colour), ..project.manifest }),
         Err(_) if !root.join(project::MANIFEST).exists() && root.is_dir() => (
             false,
             Manifest { colour: Some(Colour::next(&in_use(&app))), ..Manifest::default() },

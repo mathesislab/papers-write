@@ -8,6 +8,10 @@
 //! `name.tex` that is there before the build (not Quarto's) stops it. Code cells run as Quarto runs them, without a
 //! time limit; caching them is the document's (`execute: freeze: auto`).
 //!
+//! A Markdown document whose front matter says `marp: true` (a deck of Marp slides) is built by the Marp CLI, whatever
+//! its project's engine: `marp --pdf --allow-local-files`, the PDF in the build folder (`build/name.pdf`), what Marp said
+//! kept as its log (`build/name.log`). Marp has no marked-up PDF.
+//!
 //! A LaTeX document (`name.tex`) is built by latexmk itself, in its folder, with `-outdir` the build folder (as texmark's, so
 //! `build/name.pdf` and `build/name.log`) and `-file-line-error`, so that the log's errors are `file:line:` and
 //! the ones in the document are lines of the editor's text. Its marked-up PDF is latexdiff of the earlier `.tex` and
@@ -82,6 +86,8 @@ pub enum Kind {
     Texmark,
     /// Markdown by Quarto: a `.qmd`, or the project's `engine = "quarto"`
     Quarto,
+    /// Markdown slides by the Marp CLI: `marp: true` in the front matter
+    Marp,
     /// LaTeX (`.tex`) by latexmk
     Latex,
 }
@@ -89,12 +95,41 @@ pub enum Kind {
 /// What builds the document `path`, by its extension and its project; none for one that cannot be built.
 pub fn kind_of(path: &Path) -> Option<Kind> {
     if write_core::files::is_markdown(path) {
+        if is_marp(path) {
+            return Some(Kind::Marp);
+        }
         return Some(match project::engine_of(path) {
             project::Engine::Texmark => Kind::Texmark,
             project::Engine::Quarto => Kind::Quarto,
         });
     }
     path.extension().is_some_and(|e| e.eq_ignore_ascii_case("tex")).then_some(Kind::Latex)
+}
+
+/// Whether the Markdown document `path` is a deck of Marp slides: `marp: true` in its front matter (read from the
+/// start of the file; none when it cannot be read).
+fn is_marp(path: &Path) -> bool {
+    use std::io::Read;
+    let mut head = Vec::new();
+    let read = fs::File::open(path).and_then(|f| f.take(4096).read_to_end(&mut head));
+    read.is_ok() && marp_front(&String::from_utf8_lossy(&head))
+}
+
+/// Whether `text` begins with a front matter that says `marp: true`.
+fn marp_front(text: &str) -> bool {
+    let Some(rest) = text.strip_prefix("---").and_then(|r| r.trim_start_matches([' ', '\t']).strip_prefix('\n').or_else(|| r.trim_start_matches([' ', '\t']).strip_prefix("\r\n"))) else {
+        return false;
+    };
+    for line in rest.lines() {
+        let line = line.trim_end();
+        if line == "---" || line == "..." {
+            return false;
+        }
+        if let Some(value) = line.strip_prefix("marp:") {
+            return value.trim().trim_matches(['"', '\'']) == "true";
+        }
+    }
+    false
 }
 
 /// An error of a LaTeX log: a line that starts with `! ` or, with `-file-line-error`, `file:line: `, and the line of
@@ -151,8 +186,19 @@ fn extra_dirs() -> Vec<PathBuf> {
         let home = PathBuf::from(home);
         dirs.push(home.join(".local/bin"));
         dirs.push(home.join("miniforge3/bin"));
+        // npm's global commands (the Marp CLI) of nvm's Node versions, the newest first
+        let mut nodes: Vec<PathBuf> = fs::read_dir(home.join(".nvm/versions/node")).into_iter().flatten().flatten().map(|e| e.path().join("bin")).collect();
+        nodes.sort_by_key(|p| std::cmp::Reverse(version_of(p)));
+        dirs.extend(nodes);
+        dirs.push(home.join(".npm-global/bin"));
     }
     dirs
+}
+
+/// The version in a path of nvm's (`…/v24.22.1/bin`), to sort them: its numbers.
+fn version_of(path: &Path) -> Vec<u32> {
+    let name = path.parent().and_then(Path::file_name).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    name.trim_start_matches('v').split('.').map(|n| n.parse().unwrap_or(0)).collect()
 }
 
 fn search_dirs() -> Vec<PathBuf> {
@@ -202,6 +248,7 @@ pub(crate) fn found_tool(name: &str) -> Result<PathBuf, String> {
         "latexmk" | "latexdiff" | "pdflatex" => format!("{name} was not found: install MacTeX (https://tug.org/mactex/), which has it in /Library/TeX/texbin"),
         "pandoc" => "pandoc is not installed: brew install pandoc".to_string(),
         "quarto" => "Quarto is not installed: https://quarto.org/docs/get-started/ (or brew install --cask quarto)".to_string(),
+        "marp" => "The Marp CLI is not installed: npm install -g @marp-team/marp-cli (https://github.com/marp-team/marp-cli)".to_string(),
         _ => format!("{name} was not found"),
     })
 }
@@ -504,6 +551,7 @@ pub fn run_build(file: &Path) -> Status {
     match kind_of(file) {
         Some(Kind::Latex) => run_latex_build(file),
         Some(Kind::Quarto) => run_quarto_build(file),
+        Some(Kind::Marp) => run_marp_build(file),
         _ => run_texmark_build(file),
     }
 }
@@ -548,6 +596,42 @@ fn run_quarto_build(file: &Path) -> Status {
             {
                 mark_markdown_lines(&mut status.errors, &markdown, &tex);
             }
+            status
+        }
+        Err(e) => failed("build", e),
+    }
+}
+
+/// The arguments of the Marp CLI: `input` (relative to where it runs) to the PDF `pdf`, its local images allowed.
+fn marp_args(input: &str, pdf: &str) -> Vec<String> {
+    ["--pdf", "--allow-local-files", input, "-o", pdf].iter().map(|s| s.to_string()).collect()
+}
+
+/// `file` (a deck of Marp slides) into its build folder by the Marp CLI, to a PDF; what Marp said kept as its log.
+fn run_marp_build(file: &Path) -> Status {
+    let (Some(folder), Some(name), Some(stem)) = (file.parent(), file.file_name(), file.file_stem()) else {
+        return failed("build", format!("{}: not a file", file.display()));
+    };
+    let marp = match find_tool("marp") {
+        Ok(t) => t,
+        Err(e) => return failed("build", e),
+    };
+    let stem = stem.to_string_lossy();
+    let build = project::build_dir_of(file);
+    if let Err(e) = fs::create_dir_all(&build) {
+        return failed("build", format!("{}: {e}", build.display()));
+    }
+    let (log, pdf) = (build.join(format!("{stem}.log")), build.join(format!("{stem}.pdf")));
+    let (start, clock) = (SystemTime::now() - Duration::from_secs(1), Instant::now());
+    let out = run(&marp, &marp_args(&name.to_string_lossy(), &s(&pdf)), folder);
+    let took = clock.elapsed();
+    match out {
+        Ok(out) => {
+            let said = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+            let _ = fs::write(&log, &said);
+            let mut status = finish("build", out.status.success(), &log, &pdf, start, took, Some(format!("marp failed:\n{}", tail(&out.stderr, &out.stdout))));
+            // Marp's log has no LaTeX errors to read: what it said is the message
+            status.errors.clear();
             status
         }
         Err(e) => failed("build", e),
@@ -662,6 +746,7 @@ pub fn run_diff(file: &Path, earlier: &Earlier) -> Status {
     match kind_of(file) {
         Some(Kind::Latex) => run_latex_diff(file, earlier),
         Some(Kind::Quarto) => run_markdown_diff(file, earlier, Kind::Quarto),
+        Some(Kind::Marp) => failed("diff", "A marked-up PDF of Marp slides cannot be made: Marp writes no LaTeX to compare".into()),
         _ => run_markdown_diff(file, earlier, Kind::Texmark),
     }
 }
@@ -1102,6 +1187,22 @@ mod tests {
         assert_eq!(kind_of(Path::new("/nowhere/a/p.qmd")), Some(Kind::Quarto));
         assert_eq!(kind_of(Path::new("p.TEX")), Some(Kind::Latex));
         assert_eq!(kind_of(Path::new("p.txt")), None);
+    }
+
+    #[test]
+    fn marp_decks_by_their_front_matter() {
+        assert!(marp_front("---\nmarp: true\ntheme: gaia\n---\n# Hi\n"));
+        assert!(marp_front("---\r\ntitle: x\r\nmarp: \"true\"\r\n---\r\n"));
+        assert!(!marp_front("---\nmarp: false\n---\n"));
+        assert!(!marp_front("---\ntitle: x\n---\nmarp: true\n"));
+        assert!(!marp_front("marp: true\n"));
+        let dir = std::env::temp_dir().join(format!("pw-marp-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let deck = dir.join("deck.md");
+        fs::write(&deck, "---\nmarp: true\n---\n\n# Slide\n").unwrap();
+        assert_eq!(kind_of(&deck), Some(Kind::Marp));
+        assert_eq!(marp_args("deck.md", "build/deck.pdf"), ["--pdf", "--allow-local-files", "deck.md", "-o", "build/deck.pdf"]);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

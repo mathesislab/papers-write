@@ -349,6 +349,8 @@ const readable = EditorView.theme({
   },
   // more specific than the theme's padding of the lines, which it overrides
   ".cm-content .cm-line": { paddingInline: `max(18px, calc((100cqw - ${COLUMN}) / 2))` },
+  // the same room, for what stands at the column's right edge (Live Preview's slide numbers)
+  ".cm-content": { "--line-room": `max(18px, calc((100cqw - ${COLUMN}) / 2))` },
   ".cm-gutters": { paddingLeft: `max(0px, calc((100cqw - ${COLUMN}) / 2 - ${GUTTER}))` },
   ".cm-gutters ~ .cm-content .cm-line": { paddingLeft: "18px" },
   // a block drawn between the lines (Live Preview's figures, display math, title): in the column, as the lines' text

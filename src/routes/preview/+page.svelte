@@ -42,14 +42,19 @@
     }
   };
 
+  type Slides = { deck: "headings" | "rules"; first: number };
+  /** the text a deck: its slides numbered (slides.ts) */
+  let slides = $state<Slides | null>(null);
+
   /** Something told to the text's page; false when it is gone (its tab closed). */
   const tell = (what: Record<string, unknown>) => invoke<boolean>("relay", { to: of, event: "preview-tab", payload: what }).catch(() => false);
 
   onMount(() => {
     const got = new Promise<void>((done) => {
       const unlisten = [
-        listen<{ html: string; error: string; block: number }>("preview-html", (e) => {
+        listen<{ html: string; error: string; block: number; slides?: Slides }>("preview-html", (e) => {
           ({ html, error, block } = e.payload);
+          slides = e.payload.slides ?? null;
           done();
         }),
         listen<number>("preview-block", (e) => (block = e.payload)),
@@ -98,6 +103,7 @@
       onchapter={(file, atEnd) => void tell({ kind: "chapter", text: file, index: atEnd ? 1 : 0 })}
       onscrolled={(index) => void tell({ kind: "scrolled", index })}
       inTab
+      {slides}
       panes={{ mode: panesMode(), onpanes: (mode) => void tell({ kind: "panes", text: mode }) }}
     />
   </div>

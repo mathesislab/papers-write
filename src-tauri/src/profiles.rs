@@ -88,6 +88,7 @@ fn default_label(source: &Path) -> String {
     match crate::build::kind_of(source) {
         Some(crate::build::Kind::Texmark) => "Default (texmark)".into(),
         Some(crate::build::Kind::Quarto) => "Default (Quarto)".into(),
+        Some(crate::build::Kind::Marp) => "Default (Marp)".into(),
         Some(crate::build::Kind::Latex) => "Default (latexmk)".into(),
         None => "Default".into(),
     }

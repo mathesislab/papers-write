@@ -62,7 +62,9 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_pdfkit::init())
+        // PDFKit's view placed over the page in points: the pages' zoom (Settings: the windows' zoom, and the interface
+        // following the text) told, else it lies off by as much
+        .plugin(tauri_plugin_pdfkit::Builder::new().zoom(|_| settings::get().scale()).build())
         .plugin(tauri_plugin_updater::Builder::new().build())
         // managed before the app launches: macOS may hand over files to open before `setup` has run
         .manage(panetabs::PaneTabs::default())

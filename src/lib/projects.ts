@@ -25,6 +25,9 @@ export type Manifest = {
   show: string[];
   /** the project's notes (View ▸ Show Notes), relative to the folder: notes.md when null */
   notes: string | null;
+  /** View ▸ Show Build, Show Review: shown when null, but in a folder of notes */
+  show_build: boolean | null;
+  show_review: boolean | null;
 };
 
 /** mirrors projects::Card */

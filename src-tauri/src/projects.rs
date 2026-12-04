@@ -343,13 +343,12 @@ pub fn project_card(app: AppHandle, root: String) -> Result<Card, String> {
     })
 }
 
-/// The project info, written (only the keys that changed). View ▸ Show Build and Show Review are not on the card:
-/// kept as they are.
+/// The project info, written (only the keys that changed).
 #[tauri::command]
 pub fn set_project_info(app: AppHandle, root: String, manifest: Manifest) -> Result<(), String> {
     let mut project = Project::read(Path::new(&root)).map_err(|e| e.to_string())?;
-    let (show_build, show_review) = (project.manifest.show_build, project.manifest.show_review);
-    project.set(&Manifest { show_build, show_review, ..manifest }).map_err(|e| e.to_string())?;
+    project.set(&manifest).map_err(|e| e.to_string())?;
+    let _ = app.emit("tools-changed", ());
     changed(&app);
     Ok(())
 }

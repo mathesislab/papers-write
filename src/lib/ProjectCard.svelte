@@ -44,14 +44,36 @@
   let gitignore = $state(true);
   let hide = $state("");
   let show = $state("");
+  /** View ▸ Show Build, Show Review */
+  let showBuild = $state(true);
+  let showReview = $state(true);
+  type Found = { what: string; value: string; source: string };
+  /** what the folder says of itself (detect.rs) */
+  let found = $state.raw<Found[]>([]);
+  /** the documents found to be main ones (a \documentclass, chapters:) */
+  const foundMains = $derived(found.filter((f) => f.what === "main").map((f) => f.value));
+  /** What each finding is, for the list. */
+  const FOUND: Record<string, string> = {
+    git: "Version control",
+    settings: "Settings",
+    quarto: "Quarto project",
+    latexmk: "latexmk",
+    main: "Main document",
+    template: "Journal template",
+    deck: "Slides",
+    outputs: "Outputs",
+    sources: "Sources folder",
+    "outputs-folder": "Outputs folder",
+    bibliography: "Bibliography",
+  };
   let error = $state("");
   /** asked of the app, not yet answered */
   let busy = $state(false);
 
   const folder = $derived(root.slice(root.lastIndexOf("/") + 1));
   const fresh = $derived(card !== null && !card.defined);
-  /** the documents to choose from: the folder's, and the main one should it not be among them */
-  const documents = $derived(card ? [...new Set([...card.manifest.main.slice(0, 1), ...card.documents])] : []);
+  /** the documents to choose from: the main one, those found to be main ones, then the folder's */
+  const documents = $derived(card ? [...new Set([...card.manifest.main.slice(0, 1), ...foundMains, ...card.documents])] : []);
 
   /** The patterns of a field, one a line. */
   const lines = (text: string) => text.split("\n").map((l) => l.trim()).filter(Boolean);
@@ -81,7 +103,11 @@
       gitignore = m.gitignore ?? true;
       hide = (m.hide ?? []).join("\n");
       show = (m.show ?? []).join("\n");
-      main = m.main[0] ?? likelyMain(next.documents) ?? (next.defined ? "" : NEW);
+      showBuild = m.show_build ?? kind !== "notes";
+      showReview = m.show_review ?? kind !== "notes";
+      // a project's main document is its own choice: none unless set (a new one's card suggests one)
+      main = m.main[0] ?? (next.defined ? "" : (likelyMain(next.documents) ?? NEW));
+      found = await invoke<Found[]>("project_found", { root }).catch(() => []);
     } catch (e) {
       error = String(e);
     }
@@ -122,6 +148,9 @@
       gitignore: gitignore ? null : false,
       hide: lines(hide),
       show: lines(show),
+      // as they stand unless changed: unset stays unset
+      show_build: was.show_build === null && showBuild === (kind !== "notes") ? null : showBuild,
+      show_review: was.show_review === null && showReview === (kind !== "notes") ? null : showReview,
     };
   }
 
@@ -211,8 +240,9 @@
         <select id="project-main" bind:value={main}>
           {#each documents as path (path)}<option value={path}>{path}</option>{/each}
           {#if fresh}<option value={NEW}>New paper…</option>{/if}
-          {#if !fresh && !documents.length}<option value="">None</option>{/if}
+          {#if !fresh}<option value="">None</option>{/if}
         </select>
+        {#if !fresh && foundMains.length}<span class="hint">found: {foundMains.join(", ")}</span>{/if}
         {#if main === NEW}
           <input bind:value={paper} placeholder="paper.md" aria-label="Name of the new paper" autocomplete="off" spellcheck="false" />
           {#if existing}
@@ -273,6 +303,22 @@
           </div>
         </div>
 
+        <span class="label">Shown</span>
+        <div class="row">
+          <label class="check"><input type="checkbox" bind:checked={showBuild} /> Build</label>
+          <label class="check"><input type="checkbox" bind:checked={showReview} /> Review</label>
+          <span class="hint">as View ▸ Show Build and Show Review</span>
+        </div>
+
+        {#if found.length}
+          <span class="label">Found in the folder</span>
+          <ul class="found">
+            {#each found as f (f.what + f.value + f.source)}
+              <li><span class="what">{FOUND[f.what] ?? f.what}</span> {f.value}{#if f.source !== f.value && f.source !== "folder"} <span class="hint">({f.source})</span>{/if}</li>
+            {/each}
+          </ul>
+        {/if}
+
         <span class="label">Folder</span>
         <div class="row">
           <span class="path" title={root}>{root.replace(/^\/Users\/[^/]+/, "~")}</span>
@@ -289,6 +335,17 @@
 </form>
 
 <style>
+  .found {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: 12px;
+    max-height: 9em;
+    overflow: auto;
+  }
+  .found .what {
+    color: var(--muted);
+  }
   .search {
     display: flex;
     flex-direction: column;

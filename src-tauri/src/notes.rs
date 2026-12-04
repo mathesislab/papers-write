@@ -69,10 +69,16 @@ pub struct ProjectNotes {
 #[derive(Default)]
 pub struct Started(Mutex<HashMap<PathBuf, Vec<String>>>);
 
-/// The project of the page's file.
+/// The project of the page: the one whose tabs it is in (the project it was opened from, wherever its file is: a
+/// text outside the project's folder takes the project's notes); else the project its file is in.
 fn project_of_page(app: &AppHandle, label: &str) -> Result<Project, String> {
-    let file = crate::documents::path_of(app, label).ok_or("Save the document first: the notes are the project's")?;
-    let root = project::find(&file).ok_or("Not in a project: File ▸ Open Project… makes a folder one")?;
+    let root = match crate::tabs::project_of_page(app, label) {
+        Some(root) => root,
+        None => {
+            let file = crate::documents::path_of(app, label).ok_or("Not in a project: File ▸ Open Project… makes a folder one")?;
+            project::find(&file).ok_or("Not in a project: File ▸ Open Project… makes a folder one")?
+        }
+    };
     Project::read(&root).map_err(|e| e.to_string())
 }
 

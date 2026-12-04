@@ -11,7 +11,7 @@
   // (within bounds), the one in front marked, a close button at its right (shown on the tab in front and on hover).
   // A click chooses a tab (`onselect`), the close button or a middle click closes it (`onclose`). With `onmove`, a tab
   // is dragged along the strip to another place (the others making way), told when let go. It only draws: what
-  // the tabs are and what choosing does are the app's. Nothing shows for fewer than `least` tabs. An app may put a
+  // the tabs are and what choosing does are the app's. A single tab shows too, so that it can be closed. An app may put a
   // control of its own on a tab, before the close button (`extra`, shown like it).
   //
   // Its colours are the app's: --fg, --muted, --bg (the tab in front), --chip (hover), --border.
@@ -19,7 +19,6 @@
   let {
     tabs,
     front,
-    least = 2,
     onselect,
     onclose,
     onmove,
@@ -28,8 +27,6 @@
     tabs: TabItem[];
     /** the id of the tab in front */
     front: string | null;
-    /** the fewest tabs that show a strip */
-    least?: number;
     onselect: (id: string) => void;
     onclose: (id: string) => void;
     /** a tab dragged to place `to` among the tabs (none: tabs are not dragged) */
@@ -95,7 +92,7 @@
   }
 </script>
 
-{#if tabs.length >= least}
+{#if tabs.length > 0}
   <div class="strip" role="tablist" bind:this={strip}>
     {#each tabs as tab, i (tab.id)}
       <div

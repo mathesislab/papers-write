@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { marpImage } from "$lib/editor/slides";
   // The quick preview: the HTML pandoc made of the text, in a sandboxed frame (no scripts) with a stylesheet of its
   // own, like a preprint's page. `block` is the index of the top-level block the cursor is in; the frame is scrolled
   // to the same one (pandoc's Markdown reader has no source positions, so the blocks are matched by their order).
@@ -27,6 +28,7 @@
     onscrolled,
     inTab = false,
     panes,
+    slides = null,
   }: {
     html: string;
     error?: string;
@@ -52,6 +54,8 @@
     inTab?: boolean;
     /** View ▸ Panes, in the right-click menu too: the form chosen, and the choice */
     panes?: { mode: "side" | "tabs" | "auto"; onpanes: (mode: "side" | "tabs" | "auto") => void };
+    /** the text a deck (slides.ts, `slideCount`): how its slides are counted, and the number of the first counted */
+    slides?: { deck: "headings" | "rules"; first: number } | null;
   } = $props();
 
   type Chapter = { path: string; title: string };
@@ -185,6 +189,14 @@
     img { max-width: 100% !important; height: auto !important; margin-left: 0 !important; margin-right: 0 !important; cursor: zoom-in; }
     img.pw-wide { display: block; width: calc(100vw - 2em) !important; max-width: none !important; margin-left: calc(50% - 50vw + 1em) !important; cursor: zoom-out; }
     .small { font-size: .85em; } .small p { text-align: left; }
+    .pw-bg { position: relative; } .pw-bg img { outline: 1px dashed var(--muted); outline-offset: 2px; }
+    .pw-bg::before { content: "background"; position: absolute; left: 0; top: -1.2em; font: 600 10px/1 system-ui, sans-serif; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+    [data-slide] { position: relative; }
+    [data-slide]::after { content: attr(data-slide); position: absolute; right: 0; top: .3em; font: 600 11px/1 system-ui, sans-serif; color: var(--muted); border: 1px solid currentColor; border-radius: 3px; padding: 2px 4px; background: var(--bg); }
+    h1[data-slide], h2[data-slide] { border-top: 1px solid var(--rule); padding: .6em 2.6em 0 0; }
+    p[data-slide], ul[data-slide], div[data-slide] { padding-right: 2.6em; }
+    hr[data-slide] { overflow: visible; margin: 2.2em 0 1.2em; }
+    hr[data-slide]::after { top: .5em; }
     .notes { font: .8em/1.45 system-ui, sans-serif; color: var(--muted); border-left: 2px solid var(--rule); padding: .1em 0 .1em .8em; margin: 0 0 1em; }
     .notes::before { content: "Notes"; display: block; font-weight: 600; font-size: .85em; letter-spacing: .04em; text-transform: uppercase; }
     .notes p { text-align: left; margin: 0 0 .4em; }
@@ -303,11 +315,44 @@
     return { text: (block.textContent ?? "").replace(/\s+/g, " ").trim(), word, around };
   }
 
+  /** A deck's slides numbered as the text's margin numbers them (slides.ts): the blocks that start one marked with its
+   *  number (`data-slide`), shown at their right. Quarto's: a heading of level 1 or 2, a rule not right before one;
+   *  Marp's: the first block, and each rule. */
+  function numberSlides(body: HTMLElement, { deck, first }: { deck: "headings" | "rules"; first: number }) {
+    const all = blocks(body);
+    const heading = (el: Element | null | undefined) => !!el && /^H[12]$/.test(el.tagName);
+    let number = first;
+    all.forEach((el, i) => {
+      const starts =
+        deck === "headings"
+          ? heading(el) || (el.tagName === "HR" && !heading(all[i + 1]))
+          : el.tagName === "HR" || (i === 0 && el.tagName !== "HR");
+      if (starts) el.dataset.slide = String(number++);
+    });
+  }
+
+  /** A Marp deck's images as Marp shows them: no caption (the alt text is keywords, `bg left:40% w:300`), their size
+   *  from the keywords, a mark on those that are the slide's background (slides.ts, `marpImage`). */
+  function marpImages(body: HTMLElement) {
+    for (const img of body.querySelectorAll("img")) {
+      const alt = img.getAttribute("alt") ?? "";
+      const { width, height, background } = marpImage(alt);
+      if (width) img.style.setProperty("width", width, "important");
+      if (height) img.style.setProperty("height", height, "important");
+      const figure = img.closest("figure");
+      const caption = figure?.querySelector("figcaption");
+      if (caption && caption.textContent?.trim() === alt.trim()) caption.remove();
+      if (background) (figure ?? img.parentElement)?.classList.add("pw-bg");
+    }
+  }
+
   /** The frame loaded: its PDF figures drawn as images (WebKitGTK does not draw them), ⌃-click and its menu taken
    *  to the source, the block in view. */
   function loaded() {
     const doc = frame?.contentDocument;
     if (doc?.body) void showPdfImages(doc.body);
+    if (doc?.body && slides) numberSlides(doc.body, slides);
+    if (doc?.body && slides?.deck === "rules") marpImages(doc.body);
     chapterLinks();
     // scrolled on past the end (or the start) with insistence: a bar fills, and when full the next chapter opens (the
     // previous, at its end); a pause empties it

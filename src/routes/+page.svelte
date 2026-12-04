@@ -33,6 +33,7 @@
 
   import { readAloudItems, spokenOf } from "$lib/readAloud";
   import { blockIndexAt, previewBlocks } from "$lib/previewBlocks";
+  import { slideCount } from "$lib/editor/slides";
   import { toggleComment } from "@codemirror/commands";
   import { selectNextOccurrence } from "@codemirror/search";
   import GoToFile from "$lib/GoToFile.svelte";
@@ -335,12 +336,15 @@
     waiting = setTimeout(refresh, 300);
   }
 
+  /** the text a deck of slides (slides.ts): its preview numbers them */
+  let deck = $state<{ deck: "headings" | "rules"; first: number } | null>(null);
   /** One run at a time per window: a request while another runs supersedes it (the backend kills the old one). */
   async function refresh() {
     if (!previewing && !previewTab) return;
     try {
       const made = await invoke<{ html: string; error: string | null }>("preview", { text: current() });
       [html, said] = [made.html, made.error ?? ""];
+      deck = markdown ? slideCount(current()) : null;
       void sendPreview();
     } catch (e) {
       if (String(e) !== "superseded") said = String(e);
@@ -609,7 +613,7 @@
   /** What pandoc made, and the cursor's block, sent to the preview's tab; forgotten when it is gone. */
   async function sendPreview() {
     if (!previewTab) return;
-    const there = await invoke<boolean>("relay", { to: previewTab, event: "preview-html", payload: { html, error: said, block } }).catch(() => false);
+    const there = await invoke<boolean>("relay", { to: previewTab, event: "preview-html", payload: { html, error: said, block, slides: deck } }).catch(() => false);
     // its tab closed: not shown, nor kept as shown
     if (!there) {
       previewTab = null;
@@ -1489,7 +1493,7 @@
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div class="split" onpointerdown={drag}></div>
     <div class="pane" style:width={width ? `${width * 100}%` : "45%"} onfocusin={() => setActive(true)}>
-      <Preview bind:this={previewPane} {html} error={said} {block} onscrolled={follows === "view" ? followPreviewTab : undefined} onsource={previewToSource} onblock={scrollToBlock} onpdf={path ? previewToPdf : undefined} previous={chapters.previous} next={chapters.next} onchapter={(file, atEnd) => openChapter(file, false, atEnd)} onlink={openLink} panes={{ mode: panesMode, onpanes: setPanes }} />
+      <Preview bind:this={previewPane} {html} error={said} {block} onscrolled={follows === "view" ? followPreviewTab : undefined} onsource={previewToSource} onblock={scrollToBlock} onpdf={path ? previewToPdf : undefined} previous={chapters.previous} next={chapters.next} onchapter={(file, atEnd) => openChapter(file, false, atEnd)} onlink={openLink} panes={{ mode: panesMode, onpanes: setPanes }} slides={deck} />
       <button class="close-pane" onclick={() => togglePreview()} title="Hide Preview" aria-label="Hide Preview">×</button>
     </div>
   {:else if pdfBeside && path}

@@ -23,6 +23,7 @@
 import { syntaxTree } from "@codemirror/language";
 import { StateEffect, StateField, type EditorState, type Extension, type Range } from "@codemirror/state";
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from "@codemirror/view";
+import { deckOf, frontMatter, marpImage, slideNumbers } from "./slides.ts";
 import { INCLUDE, imagePath, isFile, labelNumbers, mathOf, refText } from "./hover.ts";
 import { refKindOf } from "./lang/cite.ts";
 import { outline } from "./outline.ts";
@@ -47,7 +48,7 @@ export type Span = { from: number; to: number };
  *  matter (its title). */
 export type Rendering =
   | { kind: "math"; tex: string; display: boolean; number?: string }
-  | { kind: "image"; path: string; caption?: string }
+  | { kind: "image"; path: string; caption?: string; width?: string; height?: string; background?: boolean }
   | { kind: "front"; title?: string }
   | { kind: "cite"; parts: CitePart[]; group: boolean };
 
@@ -140,6 +141,8 @@ function figureLabel(state: EditorState, node: SyntaxNode): string | undefined {
  *  that is a file. A figure labelled has its number before its caption ("Figure 2: …"), from `labels`. */
 export function figuresOf(state: EditorState, labels: ReadonlyMap<string, string> = new Map()): Block[] {
   const found: Block[] = [];
+  // a Marp deck: no captions, the alt text's keywords its size and background (slides.ts)
+  const marp = deckOf(frontMatter(state.sliceDoc(0, Math.min(state.doc.length, 4000)))) === "rules";
   syntaxTree(state).iterate({
     enter(node) {
       if (node.name !== "Image") return;
@@ -151,6 +154,12 @@ export function figuresOf(state: EditorState, labels: ReadonlyMap<string, string
       if (label && number) caption = caption ? `${refText(label, number)}: ${caption}` : refText(label, number);
       const alone = node.node.parent?.name === "Paragraph";
       const lines = linesOfNode(state, node.node);
+      if (marp) {
+        const { width, height, background } = marpImage(caption ?? "");
+        const what: Rendering = { kind: "image", path, ...(width ? { width } : {}), ...(height ? { height } : {}), ...(background ? { background } : {}) };
+        if (isFile(path)) found.push({ ...lines, alone: alone && lines.alone, what });
+        return false;
+      }
       if (isFile(path)) found.push({ ...lines, alone: alone && lines.alone, what: { kind: "image", path, ...(caption ? { caption } : {}) } });
       return false;
     },
@@ -527,6 +536,11 @@ class RenderedWidget extends WidgetType {
       // the height known once the image is drawn
       img.onload = () => view.requestMeasure();
       img.src = this.value;
+      // a Marp deck's: its size, and a mark when it is the slide's background
+      if (what.width) img.style.width = what.width;
+      if (what.height) img.style.height = what.height;
+      if (what.width || what.height) img.style.objectFit = "contain";
+      if (what.background) dom.classList.add("cm-figure-bg");
       // its corner's button: as wide as the editor, beyond the column, or back (a click on the figure itself shows its
       // source, to edit it)
       const wide = dom.appendChild(document.createElement("button"));
@@ -780,6 +794,17 @@ const theme = EditorView.baseTheme({
     cursor: "pointer",
   },
   ".cm-figure:hover .cm-figure-wide-button, .cm-figure-wide .cm-figure-wide-button": { opacity: "0.85" },
+  ".cm-figure-bg img": { outline: "1px dashed var(--muted)", outlineOffset: "2px" },
+  ".cm-figure-bg::before": {
+    content: '"background"',
+    position: "absolute",
+    top: "10px",
+    left: "4px",
+    font: "600 10px/1 system-ui, sans-serif",
+    color: "var(--muted)",
+    textTransform: "uppercase",
+    letterSpacing: "0.04em",
+  },
   ".cm-figure-caption": { fontSize: "0.85em", color: "var(--muted)", marginTop: "0.4em", textAlign: "left" },
   // the front matter: its title, as the preview's first heading
   ".cm-lp-title": { fontSize: "1.6em", fontWeight: "650", lineHeight: "1.3", padding: "0.2em 0 0.4em", color: "var(--md-heading)", cursor: "text" },
@@ -788,5 +813,6 @@ const theme = EditorView.baseTheme({
 
 /** The extension of Live Preview. */
 export function livePreview(sources: LivePreviewSources): Extension {
-  return preview(new Renderings(sources), sources.latex ?? false);
+  // a deck's slides marked too (slides.ts: nothing in a text that is not one)
+  return [preview(new Renderings(sources), sources.latex ?? false), sources.latex ? [] : slideNumbers()];
 }

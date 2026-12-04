@@ -27,14 +27,15 @@
   import { currentHeading, outline as outlineOf, type Heading } from "./outline";
   import {
     accept as acceptItem,
+    fileText as fileTextOf,
     itemsAt,
-    redoSuggestion,
     review as reviewOf,
     scrollToItem,
     setReview as showReview,
     setReviewMode,
     setReviewView,
-    undoSuggestion,
+    toEditor,
+    toFile,
   } from "./review/review";
   import { criticMarks, criticReview, decideAll, decideMark, marksHere } from "./review/criticMode";
   import { commentOn, type Mark } from "./review/critic";
@@ -242,7 +243,8 @@
   let mode: ReviewMode = "edit";
   let shownView: ReviewView = "markup";
 
-  const text = () => editor?.state.doc.toString() ?? "";
+  /** The file's text: the editor's without the user's suggestions held in it (review/held.ts). */
+  const text = () => (editor ? fileTextOf(editor.state) : "");
   function failed(e: unknown) {
     status = "error";
     error = String(e);
@@ -348,7 +350,8 @@
     }
   }
 
-  function typed(now: string) {
+  function typed() {
+    const now = text();
     onchange?.(now);
     clearTimeout(timer);
     // typed back to what the file holds (undone)
@@ -436,9 +439,18 @@
   export const view = () => editor;
   export const focus = () => editor?.focus();
   export const hasFocus = () => editor?.hasFocus ?? false;
-  /** The history of the editor stepped back or forward; in suggest mode that of the user's suggestions. */
-  export const undo = () => editor && (undoSuggestion(editor) || stepBack(editor));
-  export const redo = () => editor && (redoSuggestion(editor) || stepForward(editor));
+  /** The history of the editor stepped back or forward (the user's suggestions with the text). */
+  export const undo = () => editor && stepBack(editor);
+  export const redo = () => editor && stepForward(editor);
+
+  /** The file's text, as saved (without the user's suggestions held in the editor's). */
+  export const fileText = () => text();
+  /** The selection in positions of the file's text. */
+  export function fileSelection(): { from: number; to: number; head: number } | null {
+    if (!editor) return null;
+    const { from, to, head } = editor.state.selection.main;
+    return { from: toFile(editor.state, from), to: toFile(editor.state, to), head: toFile(editor.state, head) };
+  }
 
   /** The review's items, as the app has them on the text in the editor (with `review`). */
   export function setReview(now: ReviewItem[]) {
@@ -502,30 +514,44 @@
   /** the range to select once the file is read, when asked before */
   let selecting: { from: number; to: number; mark?: boolean } | null = null;
 
-  /** The range [from, to] (UTF-16) selected, in view, with the keys; once the file is read if it is not yet. */
+  /** The range [from, to] of the file's text (UTF-16) selected, in view, with the keys; once the file is read if it is
+   *  not yet. */
   export function select(from: number, to: number) {
     if (!editor) return void (selecting = { from, to });
+    [from, to] = inEditor(from, to);
     const end = editor.state.doc.length;
     const range = { anchor: Math.min(from, end), head: Math.min(to, end) };
     editor.dispatch({ selection: range, effects: EditorView.scrollIntoView(range.anchor, { y: "center" }) });
     editor.focus();
   }
 
-  /** A place found elsewhere (from a PDF): the cursor at its start, the place marked till the user types or moves. */
+  /** A place of the file's text found elsewhere (from a PDF): the cursor at its start, the place marked till the user
+   *  types or moves. */
   export function markFound(from: number, to: number) {
     if (!editor) return void (selecting = { from, to, mark: true });
+    [from, to] = inEditor(from, to);
     const end = editor.state.doc.length;
     [from, to] = [Math.min(from, end), Math.min(to, end)];
     editor.dispatch({ selection: { anchor: from }, effects: [EditorView.scrollIntoView(from, { y: "center" }), showFound(from, to)] });
     editor.focus();
   }
 
-  /** The cursor at the start of line `n` (1-based; the last if there are fewer), in view, with the keys. */
+  /** A range of the file's text in the editor's: around the user's inserted text at its ends. */
+  function inEditor(from: number, to: number): [number, number] {
+    if (!editor) return [from, to];
+    const start = toEditor(editor.state, from, from === to ? -1 : 1);
+    return [start, Math.max(start, toEditor(editor.state, to, -1))];
+  }
+
+  /** The cursor at the start of line `n` of the file (1-based; the last if there are fewer), in view, with the keys. */
   export function goToLine(n: number) {
     if (!editor) return;
-    const { doc } = editor.state;
-    const line = doc.line(Math.max(1, Math.min(n, doc.lines)));
-    editor.dispatch({ selection: { anchor: line.from }, effects: EditorView.scrollIntoView(line.from, { y: "center" }) });
+    const lines = text().split("\n");
+    const k = Math.max(1, Math.min(n, lines.length));
+    let at = 0;
+    for (let i = 0; i < k - 1; i++) at += lines[i].length + 1;
+    const pos = toEditor(editor.state, at, 1);
+    editor.dispatch({ selection: { anchor: pos }, effects: EditorView.scrollIntoView(pos, { y: "center" }) });
     editor.focus();
   }
   /** The symbols listed over the editor, if it is Markdown. */

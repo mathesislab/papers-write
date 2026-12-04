@@ -66,6 +66,11 @@ impl Host for Write {
         }
     }
 
+    fn no_file_page(&self) -> Option<&'static str> {
+        // a project with no file open: its frame, and what opens one (routes/no-file)
+        Some("/no-file")
+    }
+
     fn asks_before_closing(&self, app: &AppHandle, page: &str) -> bool {
         crate::documents::asks_before_closing(app, page)
     }

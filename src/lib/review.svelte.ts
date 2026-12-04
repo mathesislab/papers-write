@@ -308,7 +308,8 @@ export class ReviewSession {
   /** Next or Previous Change: the open item after (before) the cursor, wrapping round, brought into view. */
   step(forward: boolean) {
     const editor = this.#deps.editor();
-    const head = editor?.view()?.state.selection.main.head ?? 0;
+    // the items are of the file's text
+    const head = editor?.fileSelection()?.head ?? 0;
     const open = this.items.filter((i) => i.state === "open");
     if (!open.length) return this.#deps.say("No changes or comments to go to");
     const item = forward ? (open.find((i) => i.at.from > head) ?? open[0]) : (open.findLast((i) => i.at.from < head) ?? open[open.length - 1]);

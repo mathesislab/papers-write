@@ -329,11 +329,13 @@ pub fn project_card(app: AppHandle, root: String) -> Result<Card, String> {
     })
 }
 
-/// The project info, written (only the keys that changed).
+/// The project info, written (only the keys that changed). View ▸ Show Build and Show Review are not on the card:
+/// kept as they are.
 #[tauri::command]
 pub fn set_project_info(app: AppHandle, root: String, manifest: Manifest) -> Result<(), String> {
     let mut project = Project::read(Path::new(&root)).map_err(|e| e.to_string())?;
-    project.set(&manifest).map_err(|e| e.to_string())?;
+    let (show_build, show_review) = (project.manifest.show_build, project.manifest.show_review);
+    project.set(&Manifest { show_build, show_review, ..manifest }).map_err(|e| e.to_string())?;
     changed(&app);
     Ok(())
 }
@@ -453,4 +455,59 @@ pub fn pick_file(app: &AppHandle, root: &Path, what: &str) -> Option<PathBuf> {
         _ => ("Library", "BibTeX", &["bib"]),
     };
     app.dialog().file().set_title(title).set_directory(root).add_filter(kind, extensions).blocking_pick_file().and_then(|f| f.into_path().ok())
+}
+
+/// What the page's project shows of the writing tools (View ▸ Show Build, Show Review): both outside a project.
+#[derive(Serialize, Clone, Copy)]
+pub struct Tools {
+    pub build: bool,
+    pub review: bool,
+}
+
+/// The project of a page: that of its tab, else that of its file.
+fn project_of_page(app: &AppHandle, label: &str) -> Option<Project> {
+    let root = crate::tabs::project_of_page(app, label).or_else(|| documents::path_of(app, label).and_then(|f| project::find(&f)))?;
+    Project::read(&root).ok()
+}
+
+fn tools_of_page(app: &AppHandle, label: &str) -> Tools {
+    project_of_page(app, label).map_or(Tools { build: true, review: true }, |p| Tools { build: p.shows_build(), review: p.shows_review() })
+}
+
+/// What the page's project shows of the writing tools.
+#[tauri::command]
+pub fn tools_of(window: Webview) -> Tools {
+    tools_of_page(window.app_handle(), window.label())
+}
+
+/// View ▸ Show Build and Show Review ticked as the project of the page in front has them (none: ticked, off).
+pub fn sync_tools_menu(app: &AppHandle, label: &str) {
+    let has = project_of_page(app, label).is_some();
+    let tools = tools_of_page(app, label);
+    for (id, on) in [("show-build", tools.build), ("show-review", tools.review)] {
+        if let Some(item) = app.menu().and_then(|m| m.get(id)).and_then(|k| k.as_check_menuitem().cloned()) {
+            let _ = item.set_checked(on);
+            let _ = item.set_enabled(has);
+        }
+    }
+}
+
+/// View ▸ Show Build (`build`) or Show Review: turned over for the project of the page in front, written in its
+/// `write.toml` (made then, if it has none); its pages told (`tools-changed`).
+pub fn toggle_tools(app: &AppHandle, build: bool) {
+    let Some(front) = documents::front(app) else { return };
+    let label = front.label().to_string();
+    if let Some(mut project) = project_of_page(app, &label) {
+        let mut manifest = project.manifest.clone();
+        if build {
+            manifest.show_build = Some(!project.shows_build());
+        } else {
+            manifest.show_review = Some(!project.shows_review());
+        }
+        if let Err(e) = project.set(&manifest) {
+            sheet::tell(app, None, "Show Build and Review", e.to_string(), Level::Error);
+        }
+        let _ = app.emit("tools-changed", ());
+    }
+    sync_tools_menu(app, &label);
 }

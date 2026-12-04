@@ -170,6 +170,12 @@ pub struct Manifest {
     pub show: Vec<String>,
     /// the project's notes (View ▸ Show Notes), relative to the folder: `notes.md` without
     pub notes: Option<PathBuf>,
+    /// View ▸ Show Build: the Build button and menu shown (none: they are, but in a folder of notes)
+    #[serde(default)]
+    pub show_build: Option<bool>,
+    /// View ▸ Show Review: the review's tools shown (none: they are, but in a folder of notes)
+    #[serde(default)]
+    pub show_review: Option<bool>,
 }
 
 /// `main = "paper.md"` or `main = ["paper.md", "supplement.md"]`.
@@ -335,6 +341,16 @@ impl Project {
         if manifest.notes != old.notes {
             text(doc, "notes", path(&manifest.notes).as_deref());
         }
+        for (key, new, was) in [("show_build", manifest.show_build, old.show_build), ("show_review", manifest.show_review, old.show_review)] {
+            if new != was {
+                match new {
+                    Some(on) => doc[key] = value(on),
+                    None => {
+                        doc.remove(key);
+                    }
+                }
+            }
+        }
         for (key, new, was) in [("hide", &manifest.hide, &old.hide), ("show", &manifest.show, &old.show)] {
             if new != was {
                 if new.is_empty() {
@@ -361,6 +377,17 @@ impl Project {
     /// The main documents, by their paths.
     pub fn mains(&self) -> Vec<PathBuf> {
         self.manifest.main.iter().map(|m| self.root.join(m)).collect()
+    }
+
+    /// Whether the Build button and menu are shown (View ▸ Show Build): as `write.toml` says, else but in a folder of
+    /// notes.
+    pub fn shows_build(&self) -> bool {
+        self.manifest.show_build.unwrap_or(self.manifest.kind != Some(Kind::Notes))
+    }
+
+    /// Whether the review's tools are shown (View ▸ Show Review): as `write.toml` says, else but in a folder of notes.
+    pub fn shows_review(&self) -> bool {
+        self.manifest.show_review.unwrap_or(self.manifest.kind != Some(Kind::Notes))
     }
 
     /// The main document (the first), by its path.
@@ -413,6 +440,8 @@ impl Manifest {
             show: self.show.iter().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect(),
             // the default one: unset
             notes: path(&self.notes).filter(|p| p != Path::new(NOTES)),
+            show_build: self.show_build,
+            show_review: self.show_review,
         }
     }
 }
@@ -749,6 +778,21 @@ mod tests {
         fs::write(root.join("src/write.toml"), "").unwrap();
         assert_eq!(find(&file), Some(root.join("src")));
         set_opened(Vec::new());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_build_and_review_shown_but_in_a_folder_of_notes_and_as_set() {
+        let root = std::env::temp_dir().join(format!("pw-shown-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join(MANIFEST), "kind = \"notes\"\n").unwrap();
+        let mut project = Project::read(&root).unwrap();
+        assert!(!project.shows_build() && !project.shows_review());
+        project.set(&Manifest { show_build: Some(true), ..project.manifest.clone() }).unwrap();
+        assert!(fs::read_to_string(root.join(MANIFEST)).unwrap().contains("show_build = true"));
+        let project = Project::read(&root).unwrap();
+        assert!(project.shows_build() && !project.shows_review());
         let _ = fs::remove_dir_all(&root);
     }
 }

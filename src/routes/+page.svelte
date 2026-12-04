@@ -217,16 +217,27 @@
   const markdown = $derived(!path || /\.(md|markdown|qmd|txt)$/i.test(path));
   /** a LaTeX file: highlighted and completed, with no symbols typed */
   const latex = $derived(!!path && /\.(tex|sty|cls)$/i.test(path));
+  /** a document that builds (Markdown, Quarto, LaTeX; untitled text, to be saved first): the Build button shows
+   *  (another file, when its project has build profiles) */
+  const buildable = $derived(!path || /\.(md|markdown|qmd|tex)$/i.test(path));
 
   /** the folder of notes the page is of (none: a paper, or no project), and whether its search is shown */
   let notes = $state<{ root: string; name: string } | null>(null);
   let notesShown = $state(false);
+  /** what the project shows of the writing tools (View ▸ Show Build, Show Review; none in a folder of notes but as
+   *  set): both outside a project */
+  let tools = $state({ build: true, review: true });
+  /** the review's tools shown: the project shows them, and it is no folder of notes */
+  const reviewTools = $derived(!notes && tools.review);
 
   async function askNotes() {
-    notes = await invoke<{ root: string; name: string } | null>("notes_of").catch(() => null);
-    // a folder of notes has no review: its tools and the Review menu go
-    void invoke("review_off", { off: !!notes }).catch(() => {});
-    if (notes) panel = false;
+    [notes, tools] = await Promise.all([
+      invoke<{ root: string; name: string } | null>("notes_of").catch(() => null),
+      invoke<{ build: boolean; review: boolean }>("tools_of").catch(() => ({ build: true, review: true })),
+    ]);
+    // no review (a folder of notes, or View ▸ Show Review off): its tools and the Review menu go
+    void invoke("review_off", { off: !notes && tools.review ? false : true }).catch(() => {});
+    if (notes || !tools.review) panel = false;
     // a page of no file in a folder of notes: its search, to open one or make one
     if (notes && !path) notesShown = true;
   }
@@ -1102,7 +1113,7 @@
 
   /** A choice of the Review menu. */
   function reviewMenu(what: string) {
-    if (notes) return;
+    if (!reviewTools) return;
     if (what === "suggest") session.toggleMode();
     else if (what === "panel") togglePanel();
     else if (what === "comment") comment();
@@ -1330,6 +1341,7 @@
       listen("save-and-close", saveAndClose),
       // the project's write.toml changed (Project Info): the suggestions may be kept elsewhere now, or it is notes now
       listen("projects-changed", () => (askStore(), void askNotes())),
+      listen("tools-changed", () => void askNotes()),
       // a draft of this file kept by another of its editors (the notes, beside another text): taken here too
       listen<string>("draft-changed", (e) => void (e.payload === path && editor?.draftChanged())),
       listen("file-changed", () => {
@@ -1428,7 +1440,7 @@
     onstore={(s) => invoke("set_review_store", { store: s }).then(askStore).catch((e) => say(String(e)))}
     colour={userColour}
     {panel}
-    review={!notes}
+    review={reviewTools}
     reviewing={!!session.me}
     onformat={(what) => editor?.format(what)}
     oncomment={comment}
@@ -1598,7 +1610,7 @@
   <!-- the foot of the window: the build, what was just done or went wrong, the repository (in Distraction Free:
        only while something went wrong) -->
   <footer data-zen="foot">
-    <Build bind:this={builds} can={markdown || latex} flush={() => editor?.flush()} onfocus={() => editor?.focus()} ongoto={(line) => editor?.goToLine(line)} />
+    <Build bind:this={builds} shown={tools.build} can={buildable} flush={() => editor?.flush()} onfocus={() => editor?.focus()} ongoto={(line) => editor?.goToLine(line)} />
     <!-- View ▸ Panes, a mode of the window, at its foot -->
     {#if markdown || latex || path}
       <button class="panes-mode" onclick={panesMenu} title="The preview and the PDF: beside the text, or in tabs of their own">

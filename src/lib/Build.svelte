@@ -36,12 +36,15 @@
   let {
     flush,
     can = true,
+    shown = true,
     onfocus,
     ongoto,
   }: {
     flush: () => unknown;
     /** a document that builds (Markdown, LaTeX): the mark shows before a build */
     can?: boolean;
+    /** View ▸ Show Build: the button shown at all (off: hidden, what is building too) */
+    shown?: boolean;
     onfocus?: () => void;
     ongoto?: (line: number) => void;
   } = $props();
@@ -281,7 +284,7 @@
 
 {#if refused}
   <button class="mark error" onclick={() => (refused = "")} title="{refused} (a click dismisses it)">{refused}</button>
-{:else if status || can}
+{:else if shown && (status || can || !!profiles?.profiles.length)}
   <!-- a click builds and shows the PDF; the ▾ is the other builds; what went wrong is a button of its own -->
   <div class="split" class:error={status?.state === "failed"}>
     <button class="mark" onclick={() => status?.state !== "building" && run("build-show")} {title}>

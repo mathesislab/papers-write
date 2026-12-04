@@ -183,6 +183,7 @@ pub fn is_modified(app: &AppHandle, label: &str) -> bool {
 pub fn focused(app: &AppHandle, label: &str) {
     *app.state::<Documents>().focused.lock().unwrap() = Some(label.to_string());
     crate::review::focused(app, label);
+    crate::projects::sync_tools_menu(app, label);
 }
 
 /// The page in front: the tab in front of the window in front (tabs.rs), else the last that came to the front.

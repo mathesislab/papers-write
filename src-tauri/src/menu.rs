@@ -217,6 +217,10 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
                         &CheckMenuItem::with_id(app, "panes-auto", "In Tabs on a Narrow Window", true, panes_now == "auto", None::<&str>)?,
                     ],
                 )?,
+                // the project's writing tools shown or not (write.toml: show_build, show_review), as the project in
+                // front has them (`projects::sync_tools_menu`)
+                &CheckMenuItem::with_id(app, "show-build", "Show Build", true, true, None::<&str>)?,
+                &CheckMenuItem::with_id(app, "show-review", "Show Review", true, true, None::<&str>)?,
                 &item("sidebar", "Show Files", Some("Alt+CmdOrCtrl+S"))?,
                 &item("outline", "Show Outline", Some("Alt+CmdOrCtrl+O"))?,
                 // the project bar hidden at the window's left edge till the pointer comes there (Settings ▸ Window)
@@ -267,6 +271,10 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
                         &CheckMenuItem::with_id(app, "panes-auto", "In Tabs on a Narrow Window", true, panes_now == "auto", None::<&str>)?,
                     ],
                 )?,
+                // the project's writing tools shown or not (write.toml: show_build, show_review), as the project in
+                // front has them (`projects::sync_tools_menu`)
+                &CheckMenuItem::with_id(app, "show-build", "Show Build", true, true, None::<&str>)?,
+                &CheckMenuItem::with_id(app, "show-review", "Show Review", true, true, None::<&str>)?,
                 &separator()?,
                 // the sidebar on a tab (pressed again: hidden); outside macOS O for the files (open), H for the outline (the
                 // headings), as Ctrl+Shift+F is the search's
@@ -604,6 +612,8 @@ fn command(app: &AppHandle, id: &str) {
             }
         }
         "figures-inline" => crate::settings::toggle_inline_figures(app),
+        "show-build" => crate::projects::toggle_tools(app, true),
+        "show-review" => crate::projects::toggle_tools(app, false),
         "text-wider" => crate::settings::step_text_width(app, 1.0),
         "text-narrower" => crate::settings::step_text_width(app, -1.0),
         "text-full" => crate::settings::toggle_full_width(app),

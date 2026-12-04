@@ -291,7 +291,8 @@ them) are proposed upstream; until they are released,
   does Follow in the tooltip shown on hovering it. Following a link, there or
   with a click in the preview, opens a web address in the browser and a file
   of the computer in the app.
-- View ▸ Live Preview (also Settings ▸ Editor; it was "Figures in the text"):
+- View ▸ Live Preview, ticked when on (also the M↓ button of the toolbar, and
+  Settings ▸ Editor; it was "Figures in the text"):
   the Markdown shown as the preview has it, but on the lines the cursor or
   the selection is on, which are as typed. Headings at the preview's sizes
   with their section numbers, quotes with a bar at the left, code on a shade;

@@ -1396,6 +1396,8 @@
   <div class="text" onfocusin={() => setActive(false)}>
   <Toolbar
     speak={spokenHere}
+    live={markdown || latex ? inlineFigures : undefined}
+    onlive={() => void invoke("toggle_live_preview")}
     kind={markdown ? "markdown" : latex ? "latex" : "text"}
     mode={session.mode}
     view={session.view}

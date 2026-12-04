@@ -539,19 +539,29 @@ pub fn close_all_front(app: &AppHandle) {
             pages.into_iter().filter(|p| crate::tabs::project_of_page(app, p).is_none()).collect()
         }
     };
-    close_all(app, pages);
+    close_all(app, pages, None);
 }
 
 /// The project bar's Close All Tabs: the tabs of the project at `root`.
 #[tauri::command]
 pub fn close_project_tabs(app: AppHandle, root: String) {
     let pages = crate::tabs::pages_of_project(&app, Path::new(&root));
-    close_all(&app, pages);
+    close_all(&app, pages, None);
+}
+
+/// The project bar's Close Project: the tabs of the project at `root` closed (asked about what is not saved), then the
+/// project out of its window (its tile stays in the bar).
+#[tauri::command]
+pub fn close_project(app: AppHandle, root: String) {
+    let root = PathBuf::from(root);
+    let pages = crate::tabs::pages_of_project(&app, &root);
+    crate::tabs::closing(&app, &root, true);
+    close_all(&app, pages, Some(root));
 }
 
 /// `pages` closed, after one question for those not saved: Save All (the files saved, then closed; text never saved,
 /// which has no file to go to, discarded), Don't Save (the changes and their drafts discarded), Cancel (none closed).
-fn close_all(app: &AppHandle, pages: Vec<String>) {
+fn close_all(app: &AppHandle, pages: Vec<String>, closing: Option<PathBuf>) {
     let changed: Vec<String> = pages.iter().filter(|p| is_modified(app, p)).cloned().collect();
     let untitled: Vec<String> = pages.iter().filter(|p| !is_modified(app, p) && unsaved(app, p)).cloned().collect();
     if changed.is_empty() && untitled.is_empty() {
@@ -571,11 +581,18 @@ fn close_all(app: &AppHandle, pages: Vec<String>) {
     let buttons: &[&str] = if changed.is_empty() { &["Discard", "Cancel"] } else { &["Save All", "Don't Save", "Cancel"] };
     let window = front(app);
     let handle = app.clone();
-    sheet::ask_then(app, window.as_ref(), "Close All Tabs", message, Level::Warning, buttons, move |button| {
+    let what = if closing.is_some() { "Close Project" } else { "Close All Tabs" };
+    sheet::ask_then(app, window.as_ref(), what, message, Level::Warning, buttons, move |button| {
         let save = match button.as_deref() {
             Some("Save All") => true,
             Some("Don't Save") | Some("Discard") => false,
-            _ => return,
+            _ => {
+                // cancelled: the project stays as it is
+                if let Some(root) = &closing {
+                    crate::tabs::closing(&handle, root, false);
+                }
+                return;
+            }
         };
         for page in &pages {
             if changed.contains(page) {

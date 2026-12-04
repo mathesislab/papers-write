@@ -101,6 +101,8 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
             &item("close", "Close", Some("CmdOrCtrl+W"))?,
             // the tabs of the project in front, after one question for what is not saved; no key, so never by mistake
             &item("close-all", "Close All Tabs of This Project", None)?,
+            // the same, then the project out of the window (its tile stays in the bar)
+            &item("close-project", "Close Project", None)?,
             &separator()?,
             &item("print", "Print…", None)?,
             &separator()?,
@@ -534,6 +536,11 @@ fn command(app: &AppHandle, id: &str) {
         "quit" => documents::quit(app),
         "close" => crate::tabs::close_front(app),
         "close-all" => crate::documents::close_all_front(app),
+        "close-project" => {
+            if let Some(root) = documents::front(app).and_then(|w| crate::tabs::project_of_page(app, w.label())) {
+                crate::documents::close_project(app.clone(), root.to_string_lossy().into_owned());
+            }
+        }
         "build-tools" => crate::settings::show(app, Some("build")),
         "full-screen" => crate::zen::full_screen(app),
         "distraction-free" => crate::zen::distraction_free(app),

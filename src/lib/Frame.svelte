@@ -17,7 +17,7 @@
 
   import { invoke } from "@tauri-apps/api/core";
   import { OPEN_FOLDER, keys } from "papers-write/editor";
-  import { CheckMenuItem, Menu, MenuItem, PredefinedMenuItem } from "@tauri-apps/api/menu";
+  import { Menu, MenuItem } from "@tauri-apps/api/menu";
   import { onMount, type Snippet } from "svelte";
   import { ProjectBar, ProjectFrame, ProjectSidebar, cssOf, part, popupReleased } from "papers-write/project";
   import type { Heading } from "papers-write/editor";
@@ -187,29 +187,20 @@
 
   /** A right-click on a tile. */
   async function tileMenu(root: string) {
-    // the project's writing tools, shown or not (View ▸ Show Build, Show Review for the project in front)
-    const tools = await invoke<{ build: boolean; review: boolean }>("project_tools", { root }).catch(() => null);
-    const toggle = (build: boolean, on: boolean) => void invoke("set_project_tools", { root, build, on }).catch((e) => onproblem(String(e)));
+    // the loose files' tile: nothing of a project's
+    if (!root) return;
     const items = await Promise.all([
       MenuItem.new({ text: "Open in New Window", action: () => void invoke("open_project_in_new_window", { root }).catch((e) => onproblem(String(e))) }),
       MenuItem.new({ text: OPEN_FOLDER, action: () => void invoke("reveal", { path: root }).catch((e) => onproblem(String(e))) }),
       MenuItem.new({ text: "Project Info…", action: () => (carding = root) }),
-      ...(tools
-        ? [
-            PredefinedMenuItem.new({ item: "Separator" }),
-            CheckMenuItem.new({ text: "Show Build", checked: tools.build, action: () => toggle(true, !tools.build) }),
-            CheckMenuItem.new({ text: "Show Review", checked: tools.review, action: () => toggle(false, !tools.review) }),
-            PredefinedMenuItem.new({ item: "Separator" }),
-          ]
-        : []),
-      MenuItem.new({ text: "Close All Tabs", action: () => void invoke("close_project_tabs", { root }) }),
+      MenuItem.new({ text: "Close Project", action: () => void invoke("close_project", { root }) }),
       MenuItem.new({ text: "Remove from Bar", action: () => void invoke("remove_from_bar", { root }) }),
     ]);
     await popupReleased(await Menu.new({ items }));
   }
 
   function projectInfo() {
-    if (projects.current) carding = projects.current.root;
+    if (projects.current?.root) carding = projects.current.root;
     else onsay("Not in a project: File ▸ Open Project… makes a folder one");
   }
 
@@ -307,7 +298,7 @@
     onheading={(h) => onheading?.(h)}
     {onsay}
     onclose={hideSidebar}
-    oninfo={projects.current ? () => (carding = projects.current?.root ?? null) : undefined}
+    oninfo={projects.current?.root ? () => (carding = projects.current?.root ?? null) : undefined}
   />
 {/snippet}
 {#snippet folder()}{#if sideRoot}{@render files(sideRoot)}{/if}{/snippet}

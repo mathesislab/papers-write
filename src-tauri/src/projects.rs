@@ -268,7 +268,7 @@ pub fn switch_project(app: AppHandle, root: String) -> Result<(), String> {
 pub fn open_project_in_new_window(app: AppHandle, root: String) -> Result<(), String> {
     let project = Project::read(Path::new(&root)).map_err(|e| e.to_string())?;
     with_saved(&app, |saved| saved.opened(&project.root));
-    crate::tabs::show_project(&app, &project.root, crate::tabs::Target::New)
+    crate::tabs::detach_project(&app, &project.root)
 }
 
 /// A project's tile dragged to place `to` in the bar.
@@ -530,24 +530,6 @@ pub fn toggle_tools(app: &AppHandle, build: bool) {
         }
     }
     sync_tools_menu(app, &label);
-}
-
-/// The tools a project shows, by its folder (the project bar's menu of a tile).
-#[tauri::command]
-pub fn project_tools(root: String) -> Result<Tools, String> {
-    let project = Project::read(Path::new(&root)).map_err(|e| e.to_string())?;
-    Ok(Tools { build: project.shows_build(), review: project.shows_review() })
-}
-
-/// The build (`build`) or the review's tools of the project of `root` shown or not (the project bar's menu of a tile).
-#[tauri::command]
-pub fn set_project_tools(app: AppHandle, root: String, build: bool, on: bool) -> Result<(), String> {
-    let mut project = Project::read(Path::new(&root)).map_err(|e| e.to_string())?;
-    set_tools(&app, &mut project, build, on)?;
-    if let Some(front) = documents::front(&app) {
-        sync_tools_menu(&app, front.label());
-    }
-    Ok(())
 }
 
 /// What the folder of a project says of itself (write_core::detect), read off the main thread: the sidebar's line of

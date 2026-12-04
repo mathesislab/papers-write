@@ -132,6 +132,8 @@ pub fn run() {
             settings::toggle_live_preview,
             build::build_outputs,
             projects::tools_of,
+            projects::project_tools,
+            projects::set_project_tools,
             build::set_build_output,
             build::open_output,
             undo::history_read,

@@ -506,22 +506,47 @@ pub fn sync_tools_menu(app: &AppHandle, label: &str) {
     }
 }
 
-/// View ▸ Show Build (`build`) or Show Review: turned over for the project of the page in front, written in its
-/// `write.toml` (made then, if it has none); its pages told (`tools-changed`).
+/// The build (`build`) or the review's tools of `project` shown or not, written in its `write.toml` (made then, if it
+/// has none); the pages told (`tools-changed`).
+fn set_tools(app: &AppHandle, project: &mut Project, build: bool, on: bool) -> Result<(), String> {
+    let mut manifest = project.manifest.clone();
+    if build {
+        manifest.show_build = Some(on);
+    } else {
+        manifest.show_review = Some(on);
+    }
+    project.set(&manifest).map_err(|e| e.to_string())?;
+    let _ = app.emit("tools-changed", ());
+    Ok(())
+}
+
+/// View ▸ Show Build (`build`) or Show Review: turned over for the project of the page in front.
 pub fn toggle_tools(app: &AppHandle, build: bool) {
     let Some(front) = documents::front(app) else { return };
     let label = front.label().to_string();
     if let Some(mut project) = project_of_page(app, &label) {
-        let mut manifest = project.manifest.clone();
-        if build {
-            manifest.show_build = Some(!project.shows_build());
-        } else {
-            manifest.show_review = Some(!project.shows_review());
+        let on = !if build { project.shows_build() } else { project.shows_review() };
+        if let Err(e) = set_tools(app, &mut project, build, on) {
+            sheet::tell(app, None, "Show Build and Review", e, Level::Error);
         }
-        if let Err(e) = project.set(&manifest) {
-            sheet::tell(app, None, "Show Build and Review", e.to_string(), Level::Error);
-        }
-        let _ = app.emit("tools-changed", ());
     }
     sync_tools_menu(app, &label);
+}
+
+/// The tools a project shows, by its folder (the project bar's menu of a tile).
+#[tauri::command]
+pub fn project_tools(root: String) -> Result<Tools, String> {
+    let project = Project::read(Path::new(&root)).map_err(|e| e.to_string())?;
+    Ok(Tools { build: project.shows_build(), review: project.shows_review() })
+}
+
+/// The build (`build`) or the review's tools of the project of `root` shown or not (the project bar's menu of a tile).
+#[tauri::command]
+pub fn set_project_tools(app: AppHandle, root: String, build: bool, on: bool) -> Result<(), String> {
+    let mut project = Project::read(Path::new(&root)).map_err(|e| e.to_string())?;
+    set_tools(&app, &mut project, build, on)?;
+    if let Some(front) = documents::front(&app) {
+        sync_tools_menu(&app, front.label());
+    }
+    Ok(())
 }

@@ -23,7 +23,7 @@
 import { syntaxTree } from "@codemirror/language";
 import { StateEffect, StateField, type EditorState, type Extension, type Range } from "@codemirror/state";
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from "@codemirror/view";
-import { deckOf, frontMatter, marpImage, slideNumbers } from "./slides.ts";
+import { MARP_DIRECTIVE, deckOf, frontMatter, marpImage, slideNumbers } from "./slides.ts";
 import { INCLUDE, imagePath, isFile, labelNumbers, mathOf, refText } from "./hover.ts";
 import { refKindOf } from "./lang/cite.ts";
 import { outline } from "./outline.ts";
@@ -48,7 +48,7 @@ export type Span = { from: number; to: number };
  *  matter (its title). */
 export type Rendering =
   | { kind: "math"; tex: string; display: boolean; number?: string }
-  | { kind: "image"; path: string; caption?: string; width?: string; height?: string; background?: boolean }
+  | { kind: "image"; path: string; caption?: string; width?: string; height?: string; background?: boolean; side?: "left" | "right"; split?: string }
   | { kind: "front"; title?: string }
   | { kind: "cite"; parts: CitePart[]; group: boolean };
 
@@ -155,8 +155,15 @@ export function figuresOf(state: EditorState, labels: ReadonlyMap<string, string
       const alone = node.node.parent?.name === "Paragraph";
       const lines = linesOfNode(state, node.node);
       if (marp) {
-        const { width, height, background } = marpImage(caption ?? "");
-        const what: Rendering = { kind: "image", path, ...(width ? { width } : {}), ...(height ? { height } : {}), ...(background ? { background } : {}) };
+        const { width, height, background, side, split } = marpImage(caption ?? "");
+        const what: Rendering = {
+          kind: "image",
+          path,
+          ...(width ? { width } : {}),
+          ...(height ? { height } : {}),
+          ...(background ? { background } : {}),
+          ...(background && side ? { side, split } : {}),
+        };
         if (isFile(path)) found.push({ ...lines, alone: alone && lines.alone, what });
         return false;
       }
@@ -341,11 +348,23 @@ function divPieces(state: EditorState, from: number, to: number, out: Piece[]) {
   for (const [at, set] of [...kinds].sort((a, b) => a[0] - b[0])) out.push({ type: "line", at, cls: [...set].join(" ") });
 }
 
+/** A Marp deck's directives (`<!-- _class: lead -->`) from `from` to `to`: their lines small and muted, settings of
+ *  the slide rather than its text. */
+function marpDirectives(state: EditorState, from: number, to: number, out: Piece[]) {
+  if (deckOf(frontMatter(state.sliceDoc(0, Math.min(state.doc.length, 4000)))) !== "rules") return;
+  for (let n = state.doc.lineAt(from).number; n <= state.doc.lineAt(to).number; n++) {
+    const line = state.doc.line(n);
+    if (MARP_DIRECTIVE.test(line.text)) out.push({ type: "line", at: line.from, cls: "cm-lp-directive" });
+  }
+}
+
 /** What is drawn of the text from `from` to `to` (the blocks apart). */
 export function inlinePieces(state: EditorState, from: number, to: number, analysis: Analysis = analyse(state)): Piece[] {
   const out: Piece[] = [];
   const scoped = (scope: Span) => ({ from: scope.from, to: scope.to });
   const hide = (a: number, b: number, scope: Span) => a < b && out.push({ type: "hide", from: a, to: b, scope: scoped(scope) });
+  // a deck: its rules start slides, which Live Preview marks with a rule of its own (slides.ts)
+  const deck = deckOf(frontMatter(state.sliceDoc(0, Math.min(state.doc.length, 4000)))) !== null;
   syntaxTree(state).iterate({
     from,
     to,
@@ -391,6 +410,10 @@ export function inlinePieces(state: EditorState, from: number, to: number, analy
           hide(node.from - blanks(line.text, node.from - line.from, -1), node.to, node);
           return false;
         }
+        case "HorizontalRule":
+          // in a deck, the `---` itself hidden off the cursor's line: the slide's rule is drawn above it
+          if (deck) hide(node.from, node.to, node);
+          return false;
         case "Escape":
           hide(node.from, node.from + 1, node);
           return false;
@@ -436,6 +459,7 @@ export function inlinePieces(state: EditorState, from: number, to: number, analy
     },
   });
   divPieces(state, from, to, out);
+  marpDirectives(state, from, to, out);
   criticPieces(state, from, to, out);
   return out;
 }
@@ -540,7 +564,15 @@ class RenderedWidget extends WidgetType {
       if (what.width) img.style.width = what.width;
       if (what.height) img.style.height = what.height;
       if (what.width || what.height) img.style.objectFit = "contain";
-      if (what.background) dom.classList.add("cm-figure-bg");
+      if (what.background) {
+        dom.classList.add("cm-figure-bg");
+        dom.dataset.bg = what.side ? `background, ${what.side} ${what.split}` : "background";
+      }
+      // a split background: its share of the width, on its side of the slide
+      if (what.side) {
+        img.style.width = what.split ?? "50%";
+        dom.style.textAlign = what.side;
+      }
       // its corner's button: as wide as the editor, beyond the column, or back (a click on the figure itself shows its
       // source, to edit it)
       const wide = dom.appendChild(document.createElement("button"));
@@ -756,6 +788,7 @@ const theme = EditorView.baseTheme({
   // a div's fence line, hidden off the cursor: a low line; speaker notes small and muted with a bar, as the preview
   ".cm-lp-fence": { fontSize: "0.7em", lineHeight: "1.2", color: "var(--muted)" },
   ".cm-lp-small": { fontSize: "0.85em" },
+  ".cm-lp-directive": { fontSize: "0.8em", color: "var(--muted)", fontFamily: "ui-monospace, Menlo, monospace" },
   ".cm-lp-notes": {
     fontSize: "0.85em",
     color: "var(--muted)",
@@ -795,11 +828,12 @@ const theme = EditorView.baseTheme({
   },
   ".cm-figure:hover .cm-figure-wide-button, .cm-figure-wide .cm-figure-wide-button": { opacity: "0.85" },
   ".cm-figure-bg img": { outline: "1px dashed var(--muted)", outlineOffset: "2px" },
+  // its label above it, not over it
   ".cm-figure-bg::before": {
-    content: '"background"',
-    position: "absolute",
-    top: "10px",
-    left: "4px",
+    content: "attr(data-bg)",
+    display: "block",
+    textAlign: "left",
+    marginBottom: "6px",
     font: "600 10px/1 system-ui, sans-serif",
     color: "var(--muted)",
     textTransform: "uppercase",

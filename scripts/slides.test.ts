@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { markdown } from "@codemirror/lang-markdown";
 import { EditorState } from "@codemirror/state";
 import { parsed } from "./parsed.ts";
-import { deckOf, marpImage, slideCount, slidesOf } from "../src/lib/editor/slides.ts";
+import { MARP_DIRECTIVE, deckOf, marpImage, slideCount, slidesOf } from "../src/lib/editor/slides.ts";
 import { paperMarkdown } from "../src/lib/editor/lang/index.ts";
 
 const md = (doc: string) => parsed(EditorState.create({ doc, extensions: [markdown({ extensions: paperMarkdown })] }));
@@ -56,7 +56,14 @@ test("a paper is no deck: no slides", () => {
 });
 
 test("Marp's image keywords: size, background; the rest is no caption", () => {
-  assert.deepEqual(marpImage("bg left:40% w:300"), { background: true, width: "300px" });
+  assert.deepEqual(marpImage("bg left:40% w:300"), { background: true, width: "300px", side: "left", split: "40%" });
+  assert.deepEqual(marpImage("bg right"), { background: true, side: "right", split: "50%" });
   assert.deepEqual(marpImage("h:10em a map"), { background: false, height: "10em" });
   assert.deepEqual(marpImage("A plain alt"), { background: false });
+});
+
+test("Marp's directives are comments of a key and a value", () => {
+  assert.ok(MARP_DIRECTIVE.test("<!-- _class: lead -->"));
+  assert.ok(MARP_DIRECTIVE.test("  <!-- paginate: true -->"));
+  assert.ok(!MARP_DIRECTIVE.test("<!-- a plain comment -->"));
 });

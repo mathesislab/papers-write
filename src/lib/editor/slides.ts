@@ -160,14 +160,23 @@ export function slideNumbers(): Extension {
 const MARP_KEYWORD =
   /^(?:bg|contain|cover|fit|auto|left|right|vertical|(?:w|width|h|height):\S+|(?:left|right):\d+(?:\.\d+)?%|\d+(?:\.\d+)?%|x\d+(?:\.\d+)?|(?:blur|brightness|contrast|drop-shadow|grayscale|hue-rotate|invert|opacity|saturate|sepia)(?::\S+)?)$/;
 
+/** What Marp makes of an image: its size, whether it is the background, on which side (a split background). */
+export type MarpImage = { width?: string; height?: string; background: boolean; side?: "left" | "right"; split?: string };
+
+/** A line that is a Marp directive: an HTML comment of `key: value` (`<!-- _class: lead -->`, `<!-- paginate: true -->`). */
+export const MARP_DIRECTIVE = /^\s*<!--\s*_?[\w-]+\s*:[^]*?-->\s*$/;
+
 /** An image of a Marp deck, from its alt text: its width and height (CSS lengths: a bare number is px), whether it is
  *  the slide's background (`bg`). Marp shows no caption: the rest of the alt text is only that. */
-export function marpImage(alt: string): { width?: string; height?: string; background: boolean } {
-  const out: { width?: string; height?: string; background: boolean } = { background: false };
+export function marpImage(alt: string): MarpImage {
+  const out: MarpImage = { background: false };
   const length = (v: string) => (/^\d+(?:\.\d+)?$/.test(v) ? `${v}px` : v);
   for (const word of alt.trim().split(/\s+/)) {
     if (!MARP_KEYWORD.test(word)) continue;
     if (word === "bg") out.background = true;
+    // a background beside the slide's content (Marp's split backgrounds): on that side, half the slide or as said
+    const side = /^(left|right)(?::(\d+(?:\.\d+)?%))?$/.exec(word);
+    if (side) [out.side, out.split] = [side[1] as "left" | "right", side[2] ?? "50%"];
     const m = /^(w|width|h|height):(\S+)$/.exec(word);
     if (m) out[m[1].startsWith("w") ? "width" : "height"] = length(m[2]);
   }

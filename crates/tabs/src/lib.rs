@@ -283,6 +283,12 @@ pub struct Tabs {
     focused: Mutex<Option<String>>,
     /// the app is quitting: its windows close, but stay saved as open
     quitting: AtomicBool,
+    /// tabs are being moved to another window (closed there, opened again here): what is kept of a file as the app
+    /// quits is kept (`keeps_what_closes`)
+    moving: AtomicBool,
+    /// where the next page made goes (`open_in`): the tabs of that project (none: the loose files), in that window
+    /// if one is given
+    place_next: Mutex<Option<(Option<PathBuf>, Option<String>)>>,
     /// the windows are being opened again at the start: nothing is saved meanwhile (till the pages made empty are
     /// all loaded: `load_later`)
     restoring: AtomicBool,
@@ -346,6 +352,8 @@ impl Tabs {
             next: AtomicUsize::new(0),
             focused: Mutex::default(),
             quitting: AtomicBool::new(false),
+            moving: AtomicBool::new(false),
+            place_next: Mutex::default(),
             restoring: AtomicBool::new(false),
             deferring: AtomicBool::new(false),
             later: Mutex::default(),
@@ -543,6 +551,10 @@ fn make_window(app: &AppHandle) -> tauri::Result<Window> {
 /// new window. A page of no project goes in the set the window in front shows.
 fn place(app: &AppHandle, project: Option<&Path>) -> tauri::Result<Window> {
     let mode = host(app).windows(app);
+    let next = app.state::<Tabs>().place_next.lock().unwrap().take();
+    if let Some((project, window)) = next {
+        return place_in(app, project.as_deref(), window, mode);
+    }
     let held = if mode == Windows::PerPage { None } else { project.and_then(|p| window_of_project(app, p)) };
     let label = match held {
         Some(label) => label,
@@ -554,6 +566,71 @@ fn place(app: &AppHandle, project: Option<&Path>) -> tauri::Result<Window> {
     };
     with_tabs(app, |w| w.entry(label.clone()).or_default().show(project));
     app.get_window(&label).ok_or(tauri::Error::WindowNotFound)
+}
+
+/// A window of loose files only (tabs of no project).
+fn loose_window(app: &AppHandle) -> Option<String> {
+    with_tabs(app, |w| w.iter().find(|(_, win)| !win.sets.is_empty() && win.sets.iter().all(|s| s.project.is_none())).map(|(l, _)| l.clone()))
+}
+
+/// The window of the tabs of `project` (none: the loose files), shown there (made when new): the window that holds
+/// it; else, one window for all, the window in front; else, with projects in windows of their own, a new window (the
+/// loose files: their own window).
+fn place_in(app: &AppHandle, project: Option<&Path>, window: Option<String>, mode: Windows) -> tauri::Result<Window> {
+    let held = match project {
+        _ if window.as_ref().is_some_and(|l| with_tabs(app, |w| w.contains_key(l))) => window,
+        Some(root) => window_of_project(app, root),
+        None if mode == Windows::PerProject => loose_window(app),
+        None => None,
+    };
+    let label = match (held, mode, front_window(app)) {
+        (Some(label), _, _) => label,
+        (None, Windows::Shared, Some(front)) => front,
+        _ => make_window(app)?.label().to_string(),
+    };
+    with_tabs(app, |w| {
+        let win = w.entry(label.clone()).or_default();
+        let i = match win.set_for(project) {
+            Some(i) => i,
+            None => {
+                win.sets.insert(0, Set { project: project.map(Path::to_path_buf), ..Set::default() });
+                0
+            }
+        };
+        win.raise(i);
+    });
+    app.get_window(&label).ok_or(tauri::Error::WindowNotFound)
+}
+
+/// A page made for `file` as a tab of `project` (none: the loose files), in its window (`place_in`); its label.
+pub fn open_in(app: &AppHandle, project: Option<&Path>, file: &Path) -> Result<String, String> {
+    open_in_window(app, project, file, None)
+}
+
+/// The same, in the window `window` if given.
+fn open_in_window(app: &AppHandle, project: Option<&Path>, file: &Path, window: Option<String>) -> Result<String, String> {
+    *app.state::<Tabs>().place_next.lock().unwrap() = Some((project.map(Path::to_path_buf), window));
+    let made = host(app).open(app, project.unwrap_or(file), Some(file));
+    app.state::<Tabs>().place_next.lock().unwrap().take();
+    made
+}
+
+/// Whether what is kept of a file when the app quits is kept as its tab closes (the app quitting, a tab moved to
+/// another window): its undo history, say.
+pub fn keeps_what_closes(app: &AppHandle) -> bool {
+    let state = app.state::<Tabs>();
+    state.quitting.load(Ordering::SeqCst) || state.moving.load(Ordering::SeqCst)
+}
+
+/// A tab moved to the tabs of `project` (none: the loose files) in another window: closed here (what is kept of it
+/// as the app quits kept), opened again there. Its label there.
+fn reopen(app: &AppHandle, page: &str, project: Option<&Path>) -> Result<String, String> {
+    let file = host(app).path(app, page).ok_or("Not a file")?;
+    let state = app.state::<Tabs>();
+    state.moving.store(true, Ordering::SeqCst);
+    remove(app, page);
+    state.moving.store(false, Ordering::SeqCst);
+    open_in(app, project, &file)
 }
 
 /// A page made at `url` with `label`, as a tab of `project` (`place`), after the tab in front, and brought to the
@@ -1288,6 +1365,14 @@ fn pin_of(app: &AppHandle, page: &str, project: Option<&Path>) -> Option<&'stati
 /// another window is not joined: a page stays in its window.
 pub fn transfer(app: &AppHandle, page: &str, project: Option<&Path>) -> Result<(), String> {
     let window_label = window_of(app, page).ok_or("Not a tab")?;
+    // projects in windows of their own: to the window of that project, or of the loose files
+    if host(app).windows(app) == Windows::PerProject {
+        if project_of_page(app, page).as_deref() == project {
+            return Ok(());
+        }
+        reopen(app, page, project)?;
+        return Ok(());
+    }
     if let Some(root) = project
         && let Some(other) = window_of_project(app, root)
         && other != window_label
@@ -1364,38 +1449,128 @@ pub fn closing(app: &AppHandle, root: &Path, on: bool) {
 }
 
 /// A project in a window of its own (a tile's Open in New Window). One that is in no window opens in a new one; one
-/// alone in its window, that window comes forward; one beside others leaves their window: its tabs, saved first,
-/// closed there (texts not saved kept as drafts) and opened again as saved in a new window. Pages are not moved
-/// between windows (a PDF's view belongs to its window on macOS).
+/// alone in its window, that window comes forward; one beside others leaves their window (`move_project`).
 pub fn detach_project(app: &AppHandle, root: &Path) -> Result<(), String> {
     let Some(window) = window_of_project(app, root) else {
         return show_project(app, root, Target::New);
     };
-    let (alone, pages) = with_tabs(app, |w| {
-        let win = w.get(&window)?;
-        let set = &win.sets[win.set_for(Some(root))?];
-        Some((win.sets.len() <= 1, set.pages.iter().chain(set.no_file.iter()).cloned().collect::<Vec<_>>()))
-    })
-    .unwrap_or((true, Vec::new()));
+    let alone = with_tabs(app, |w| w.get(&window).is_none_or(|win| win.sets.len() <= 1));
     if alone {
         if let Some(window) = app.get_window(&window) {
             let _ = window.set_focus();
         }
         return Ok(());
     }
+    move_project(app, root, Target::New)
+}
+
+/// A project moved to another window (`into`: a new one, or that one): its tabs, saved first, closed where they are
+/// (what is kept of a file as the app quits kept: texts not saved as drafts, the undo history) and opened again as
+/// saved there. Pages are not moved between windows (a PDF's view belongs to its window on macOS).
+fn move_project(app: &AppHandle, root: &Path, into: Target) -> Result<(), String> {
+    let Some(window) = window_of_project(app, root) else {
+        return show_project(app, root, into);
+    };
+    if matches!(&into, Target::Window(w) if *w == window) {
+        return Ok(());
+    }
+    let pages = with_tabs(app, |w| {
+        let win = w.get(&window)?;
+        let set = &win.sets[win.set_for(Some(root))?];
+        Some(set.pages.iter().chain(set.no_file.iter()).cloned().collect::<Vec<_>>())
+    })
+    .unwrap_or_default();
     save(app);
     let state = app.state::<Tabs>();
     // its saved tabs kept as they are while they close one by one
     state.restoring.store(true, Ordering::SeqCst);
+    state.moving.store(true, Ordering::SeqCst);
     state.closing.lock().unwrap().insert(root.to_path_buf(), false);
     for page in &pages {
         remove(app, page);
     }
     state.closing.lock().unwrap().remove(root);
+    state.moving.store(false, Ordering::SeqCst);
     state.restoring.store(false, Ordering::SeqCst);
-    let made = show_project(app, root, Target::New);
+    let made = show_project(app, root, into);
     save(app);
     made
+}
+
+/// The windows regrouped as the app now has them (`Host::windows`). Projects in windows of their own: each window
+/// keeps the project it shows, its other projects go to windows of their own, its loose files to the window of the
+/// loose files. One window for all: the projects and loose files of the other windows go to the window in front.
+/// Tabs move as `move_project` moves them.
+pub fn regroup(app: &AppHandle) -> Result<(), String> {
+    let mode = host(app).windows(app);
+    let order = app.state::<Tabs>().order.lock().unwrap().clone();
+    let front = front_window(app).or_else(|| order.first().cloned());
+    // each window's sets, the one shown first
+    type Sets = Vec<(Option<PathBuf>, Vec<String>)>;
+    let windows: Vec<(String, Sets)> = with_tabs(app, |w| {
+        order
+            .iter()
+            .filter_map(|label| Some((label.clone(), w.get(label)?.sets.iter().map(|s| (s.project.clone(), s.pages.clone())).collect())))
+            .collect()
+    });
+    let mut problems = Vec::new();
+    let mut note = |r: Result<_, String>| {
+        if let Err(e) = r {
+            problems.push(e);
+        }
+    };
+    match mode {
+        Windows::PerProject => {
+            for (label, sets) in windows {
+                let keep = sets.iter().find_map(|(p, _)| p.clone());
+                let all_loose = keep.is_none();
+                for (project, pages) in sets {
+                    match project {
+                        Some(root) if Some(&root) != keep.as_ref() => note(move_project(app, &root, Target::New)),
+                        Some(_) => {}
+                        // a window of loose files only stays theirs; in a project's window, they go to their own
+                        None if all_loose && loose_window(app).is_none_or(|l| l == label) => {}
+                        None => {
+                            for page in pages {
+                                note(reopen(app, &page, None).map(|_| ()));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Windows::Shared => {
+            let Some(front) = front else { return Ok(()) };
+            for (_, sets) in windows.into_iter().filter(|(l, _)| *l != front) {
+                for (project, pages) in sets {
+                    match project {
+                        Some(root) => note(move_project(app, &root, Target::Window(front.clone()))),
+                        None => {
+                            for page in pages {
+                                note(reopen_into(app, &page, &front).map(|_| ()));
+                            }
+                        }
+                    }
+                }
+            }
+            if let Some(window) = app.get_window(&front) {
+                let _ = window.set_focus();
+            }
+        }
+        Windows::PerPage => {}
+    }
+    save(app);
+    if problems.is_empty() { Ok(()) } else { Err(problems.join("\n")) }
+}
+
+/// A loose file moved to the loose files of the window `window` (one window for all).
+fn reopen_into(app: &AppHandle, page: &str, window: &str) -> Result<String, String> {
+    let file = host(app).path(app, page).ok_or("Not a file")?;
+    let state = app.state::<Tabs>();
+    state.moving.store(true, Ordering::SeqCst);
+    remove(app, page);
+    state.moving.store(false, Ordering::SeqCst);
+    open_in_window(app, None, &file, Some(window.to_string()))
 }
 
 /// Whether the window of `page` has loose files (tabs of no project) besides.
@@ -1726,7 +1901,7 @@ fn restore_project(app: &AppHandle, root: &Path) -> Result<(), String> {
     }
     for file in &files {
         if page_of(app, file).is_none() {
-            host.open(app, root, Some(file))?;
+            open_in(app, Some(root), file)?;
         }
     }
     let ranks: Vec<(String, usize)> = layout.recent.iter().enumerate().filter_map(|(i, f)| Some((page_of(app, f)?, i))).collect();

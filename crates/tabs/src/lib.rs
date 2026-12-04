@@ -307,7 +307,8 @@ pub struct Tabs {
     /// the pages whose document has begun to show (WebKit's load committed, an app page and not the empty one of a
     /// tab unloaded; Linux): a tab chosen whose page has not, after a while, is loaded again rather than shown empty
     committed: Mutex<HashSet<String>>,
-    /// the pages whose WebKit process ended: how many times since when (each reloaded, a few times at most)
+    /// the pages whose WebKit process ended: how many times since when (each reloaded, a few times at most; Linux)
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     ended: Mutex<HashMap<String, (u32, std::time::Instant)>>,
     /// the pages of no file a tab took the place of, by that tab: closed once it is drawn, so the window never shows
     /// an empty page meanwhile

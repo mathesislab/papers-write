@@ -530,7 +530,7 @@ pub fn sync_tools_menu(app: &AppHandle, label: &str) {
     let has = project_of_page(app, label).is_some();
     let tools = tools_of_page(app, label);
     for (id, on) in [("show-build", tools.build), ("show-review", tools.review)] {
-        if let Some(item) = app.menu().and_then(|m| m.get(id)).and_then(|k| k.as_check_menuitem().cloned()) {
+        if let Some(item) = crate::menu::check_item(app, id) {
             let _ = item.set_checked(on);
             let _ = item.set_enabled(has);
         }

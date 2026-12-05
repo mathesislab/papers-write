@@ -330,15 +330,15 @@ pub fn pin_project_bar(app: AppHandle) {
 
 /// The check marks of View ▸ Show Project Bar on Hover and Live Preview, as the settings say.
 fn sync_menu(app: &AppHandle, settings: &Settings) {
-    if let Some(item) = app.menu().and_then(|m| m.get("project-bar")).and_then(|k| k.as_check_menuitem().cloned()) {
+    if let Some(item) = crate::menu::check_item(app, "project-bar") {
         // macOS: Show Project Bar on Hover; elsewhere Pin the Project Bar (the other way round)
         let _ = item.set_checked((settings.project_bar == ProjectBar::Hover) == cfg!(target_os = "macos"));
     }
-    if let Some(item) = app.menu().and_then(|m| m.get("figures-inline")).and_then(|k| k.as_check_menuitem().cloned()) {
+    if let Some(item) = crate::menu::check_item(app, "figures-inline") {
         let _ = item.set_checked(settings.inline_figures);
     }
     // no project bar with a window for each project
-    if let Some(item) = app.menu().and_then(|m| m.get("project-bar")).and_then(|k| k.as_check_menuitem().cloned()) {
+    if let Some(item) = crate::menu::check_item(app, "project-bar") {
         let _ = item.set_enabled(!settings.project_windows);
     }
 }

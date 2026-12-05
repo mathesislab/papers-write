@@ -608,9 +608,12 @@
   }
 
   /* the bar of tabs: the one shown lifted, in the accent */
+  /* the tabs, then the search, on as many lines as the window's width needs */
   .tabs {
     flex: none;
     display: flex;
+    flex-wrap: wrap;
+    align-items: center;
     justify-content: center;
     gap: 2px;
     padding: 8px 12px;
@@ -618,6 +621,7 @@
     background: var(--sidebar);
   }
   .tabs button {
+    white-space: nowrap;
     padding: 4px 12px;
     border: 1px solid transparent;
     border-radius: 6px;

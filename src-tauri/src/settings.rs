@@ -512,10 +512,12 @@ pub fn show(app: &AppHandle, section: Option<&str>) {
         Some(section) => format!("/settings#{section}"),
         None => "/settings".to_string(),
     };
+    // as large as its page is zoomed (the interface following the text), else its tabs do not fit
+    let scale = get().scale().max(1.0);
     let builder = WebviewWindowBuilder::new(app, WINDOW, WebviewUrl::App(url.into()))
         .title("Settings")
-        .inner_size(600.0, 680.0)
-        .min_inner_size(480.0, 420.0);
+        .inner_size(640.0 * scale, 680.0 * scale)
+        .min_inner_size(480.0 * scale, 420.0 * scale);
     // a window of its own, not a tab of a document's (macOS)
     #[cfg(target_os = "macos")]
     let builder = builder.tabbing_identifier("papers-write-settings");

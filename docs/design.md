@@ -172,7 +172,7 @@ One app later is then a matter of windows, not code.
   elsewhere) the same for the projects of the bar and the recent ones. Open…
   starts in the project's folder.
 - Outside macOS the menus are as GNOME's apps have them: no menu of the app's
-  name, Quit in File, Preferences in Edit, About in Help.
+  name, Quit and Settings… in File, About in Help.
 - A file alone already has most of it: its front matter says the
   bibliography and the journal, the papers library is found as papers-review
   finds it, the preview and the build work.
@@ -182,8 +182,8 @@ One app later is then a matter of windows, not code.
   file opened from inside a project's folder (or below) belongs to it, and
   opens in its tabs. A window shows one project at a time, as in
   papers-review: a tile switches it to that project (its tabs as left, or as
-  saved, else its main document), Open in New Window gives a project a window
-  of its own. The other projects' tabs stay alive, hidden. Each project's tabs
+  saved, else its main document). With Settings ▸ Window ▸ Each project in its
+  own window, there is no bar: each project has a window. The other projects' tabs stay alive, hidden. Each project's tabs
   and the windows open as the app quits are kept in `state.json` and opened
   again at the next start. The sidebar is the project's, the same in all its
   tabs and kept (shown, its width, its tab); so are the folders open in its
@@ -260,8 +260,10 @@ and `library` are kept but not yet used by the build and the references.
   reference's citation, a label's target.
 - Outline of the sections; diagnostics for undefined labels and keys;
   spelling from the system. Grammar (Harper, a local Rust checker) later.
-- Figures in the text (an option): each figure under its line, a PDF figure
-  as its first page drawn by pdf.js (WebKitGTK draws no PDF in an `<img>`).
+- Live Preview (an option, once "Figures in the text"): the Markdown shown
+  rendered in the editor but where the cursor is; each figure under its line,
+  a PDF figure as its first page drawn by pdf.js (WebKitGTK draws no PDF in an
+  `<img>`).
 - Read Aloud (when Settings names a command): the selection, the paragraph,
   or a PDF's page from the line clicked, given to that command.
 - Outside macOS the keys follow the editors there (Ctrl+G Go to Line, F3 Find
@@ -531,7 +533,7 @@ text both show; accepting one leaves the other outdated, to be dealt with.
 ### In the text, as CriticMarkup (an option)
 
 A project may keep its suggestions in the text itself (`review = "in-file"`,
-chosen in Project Info or the mode control's menu), for writers whose tools
+chosen in Project Settings or the mode control's menu), for writers whose tools
 read CriticMarkup (texmark renders it with the LaTeX `changes` package). The
 review's notes stay the default; suggestions are not moved between the two
 (Export as CriticMarkup… and Import Review… do that).

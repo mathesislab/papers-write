@@ -19,6 +19,15 @@ export type Manifest = {
   review: "notes" | "in-file" | null;
   /** a paper (none) or a folder of notes */
   kind: "paper" | "notes" | null;
+  /** Go to File and Find in Project: the .gitignore followed (null: it is), paths left out, paths brought back */
+  gitignore: boolean | null;
+  hide: string[];
+  show: string[];
+  /** the project's notes (View ▸ Show Notes), relative to the folder: notes.md when null */
+  notes: string | null;
+  /** View ▸ Show Build, Show Review: shown when null, but in a folder of notes */
+  show_build: boolean | null;
+  show_review: boolean | null;
 };
 
 /** mirrors projects::Card */

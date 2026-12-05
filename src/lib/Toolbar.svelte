@@ -2,11 +2,12 @@
   // The toolbar above a text, under the tabs: the formats (bold, italic, code, a link; a heading, bullets, numbers, a
   // quotation: Markdown, or LaTeX in a .tex file; none in plain text), a comment on the selection, Find and Find and
   // Replace (the one the bar shows is pressed, and a click on it closes the bar); in the middle how the text is shown:
-  // the zoom of the whole window (A− A+), light or dark (a click switches to the other, a right-click offers Match System), the width of its column (a slider and Full Width, in a popover); at the right the
+  // the zoom of the whole window (A− A+), Live Preview (M↓, a Markdown text), light or dark (a click switches to the other, a right-click offers Match System), the width of its column (a slider and Full Width, in a popover); at the right the
   // review panel, shown or hidden, with the number of open suggestions and comments, and the
   // mode, Editing or Suggesting (ModeControl). Each button says its key, where it has one (the menus give them).
 
   import { keys, TEXT_WIDTH, type FindBar, type Format, type ReviewMode, type ReviewView } from "papers-write/editor";
+  import { popupReleased } from "papers-write/project";
   import ModeControl from "$lib/ModeControl.svelte";
   import { CheckMenuItem, Menu } from "@tauri-apps/api/menu";
   import { LogicalPosition } from "@tauri-apps/api/dpi";
@@ -38,7 +39,12 @@
     onview,
     speak,
     review = true,
+    live,
+    onlive,
   }: {
+    /** Live Preview on (its button pressed), off; none: no button (plain text) */
+    live?: boolean;
+    onlive?: () => void;
     /** what Read Aloud reads (its button, when a command is set) */
     speak?: () => string;
     /** the review's tools (comment, the panel, the mode); none in a folder of notes */
@@ -105,7 +111,7 @@
     const items = await Promise.all(
       choices.map(([a, text]) => CheckMenuItem.new({ text, checked: appearance === a, action: () => onappearance(a) })),
     );
-    await (await Menu.new({ items })).popup(new LogicalPosition(anchor.left, anchor.bottom + 2));
+    await popupReleased(await Menu.new({ items }), new LogicalPosition(anchor.left, anchor.bottom + 2));
   }
   /** the popover of the column's width is open; the width last set, kept while the text is full width */
   let sizing = $state(false);
@@ -192,6 +198,7 @@
 <!-- a press on a button leaves the keys and the selection with the text -->
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <div
+  data-zen="hide"
   class="toolbar"
   role="toolbar"
   aria-label="Text"
@@ -234,20 +241,32 @@
       >
     {/each}
   </div>
-  {#if speak}
-    <span class="rule"></span>
-    <div class="group"><ReadAloudButton text={speak} /></div>
-  {/if}
   <!-- in the middle, how the text is shown -->
   <div class="middle">
     <button class="size" onclick={() => onsize(-1)} title={keys("Zoom Out: the whole window, text and all (⌘−)")} aria-label="Zoom Out">A<sup>−</sup></button>
     <button class="size" onclick={() => onsize(1)} title={keys("Zoom In: the whole window, text and all (⌘=)")} aria-label="Zoom In">A<sup>+</sup></button>
+    {#if live !== undefined}
+      <button
+        class:on={live}
+        onclick={onlive}
+        title={live ? "Live Preview is on: the text drawn as its preview but where the cursor is. Click: as typed" : "Live Preview: the text drawn as its preview but where the cursor is"}
+        aria-label="Live Preview"
+        aria-pressed={live}
+      >
+        <svg viewBox="0 0 20 16" width="19" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="1" y="2.75" width="18" height="10.5" rx="1.75" />
+          <path d="M4 10.75v-5.5l2.25 2.75 2.25-2.75v5.5M14.25 5.25v5.25M12.25 8.75l2 2 2-2" />
+        </svg>
+      </button>
+    {/if}
     <button
+      class="appearance"
       onclick={() => onappearance(other)}
       oncontextmenu={appearanceMenu}
       title="{NAMES[shown]}{appearance === 'system' ? ' (matching the system)' : ''}. Click: {NAMES[other]}. Right-click: Match System, Light or Dark"
       aria-label="Appearance: {NAMES[shown]}; switch to {NAMES[other]}">{@render icon(shown)}</button
     >
+    {#if speak}<span class="speak"><ReadAloudButton text={speak} /></span>{/if}
     <div class="sizing" bind:this={sizer}>
       <button
         class:on={sizing}
@@ -302,6 +321,7 @@
 
 <style>
   .toolbar {
+    container-type: inline-size;
     flex: none;
     display: flex;
     flex-wrap: wrap;
@@ -331,6 +351,26 @@
     display: flex;
     align-items: center;
     gap: 1px;
+  }
+  /* a narrow bar: what the menus also have hidden first (Read Aloud, then the zoom, then light or dark), before the
+     bar goes on a second line */
+  .speak {
+    display: contents;
+  }
+  @container (max-width: 760px) {
+    .speak {
+      display: none;
+    }
+  }
+  @container (max-width: 700px) {
+    .size {
+      display: none;
+    }
+  }
+  @container (max-width: 650px) {
+    .appearance {
+      display: none;
+    }
   }
   .size {
     font-weight: 600;

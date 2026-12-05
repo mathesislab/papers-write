@@ -32,8 +32,11 @@ them) are proposed upstream; until they are released,
 - Each file is a tab. A window shows one project at a time, with the tabs of
   its files: a file opens in its project's tabs, the window switched to it
   (the window that shows the project, if one does, else the window in front);
-  a file outside any project joins what the window shows (Settings ▸ Window ▸
-  Open files as tabs off: each file in a window of its own). Each project's
+  a file from outside the project's folder joins what the window shows, a pin
+  on its tab (the pin takes it out to the loose files of the window, and puts it
+  back). Settings ▸ Window ▸ Projects: in one window, the project bar switching
+  between them, or each in a window of its own, with no bar (switched between
+  as windows are; the loose files then in a window of their own). Each project's
   tabs are kept as left, also across restarts, and the windows open when the
   app quits open again at the next start; a window closed by hand does not. The tabs
   are a strip at the top of the text, each as wide as its name, the close
@@ -68,8 +71,13 @@ them) are proposed upstream; until they are released,
   disk, a build rewriting it, is read again at the same page.
 - Build ▸ Build (⇧⌘B) writes the document and runs `texmark <file> --pdf` in its
   folder, into `build/` beside it (`build/name.tex`, `name.pdf`, `name.log`;
-  Markdown documents, saved; LaTeX below). Build and Show PDF (⌥⇧⌘B) then opens the PDF
-  in a tab, which reloads by itself on each rebuild. The foot of the window
+  Markdown documents, saved; LaTeX below). Build and Show (⌥⇧⌘B) then opens the PDF
+  in a tab, which reloads by itself on each rebuild. A document that can be
+  built to several outputs (a Quarto document's formats under `format:`, a
+  Marp deck's PDF, HTML and PowerPoint) lists them under Output in the Build
+  button's ▾: Build makes the one ticked (the first by default), and Build and
+  Show opens an HTML output in the browser, a PowerPoint or Word file in its
+  app. The foot of the window
   says Build (a click builds), building, built (the time; a click shows the
   PDF) or failed; a failure lists the first errors
   of the LaTeX log (`!` lines with the line of the `.tex`) in a sheet, with
@@ -78,7 +86,7 @@ them) are proposed upstream; until they are released,
   `/opt/homebrew/Caskroom/miniforge/base/bin` or `~/.local/bin` (`pip install
   texmark`); the LaTeX engine in `/Library/TeX/texbin`.
 - Quarto builds instead of texmark a `.qmd`, and the Markdown of a project whose
-  `write.toml` says `engine = "quarto"` (Project Info ▸ Build with): `quarto
+  `write.toml` says `engine = "quarto"` (Project Settings ▸ Build with): `quarto
   render <file> --to pdf --output-dir build -M keep-tex:true -M
   latex-auto-install:false` in its folder, so a build never installs or updates
   TeX packages. Quarto writes `name.tex` (and, when LaTeX fails, `name.log`)
@@ -211,8 +219,9 @@ them) are proposed upstream; until they are released,
   project's colour at the top). A click on a tile switches the window to that
   project (its tabs as left, else its main document), or brings forward the
   window that shows it; on the current project's tile it shows or hides the
-  sidebar; a right-click: Open in New Window, Open Project Folder in Finder, Project Info…,
-  Remove from Bar; `+` is Open Project…. File ▸ Project Info… (⇧⌘I) is a card
+  sidebar; a right-click: Open Project Folder in Finder, Project Settings…,
+  Close Project (its tabs closed and its tile out of the bar; File ▸ Open Recent
+  opens it again on the same tabs); `+` is Open Project…. File ▸ Project Settings… (⇧⌘I) is a card
   of the fields of `write.toml`, written on Done (Esc drops it). The bar and
   the projects opened last are kept in the app's `state.json`.
 
@@ -229,7 +238,7 @@ them) are proposed upstream; until they are released,
   The file is changed key by key: comments and other keys stay. A document
   of the project builds into its `build` folder (relative to the project's
   folder, `build` without; for texmark, latexmk, the marked-up PDF's `diff/`
-  and Build and Show PDF); outside a project, into `build/` beside the
+  and Build and Show); outside a project, into `build/` beside the
   document. A document of a project with `library` searches that (a `.bib`
   path, or a folder that has a papers `.papers/config.json`, relative to the
   project's folder or absolute) instead of the papers library found from its
@@ -264,7 +273,49 @@ them) are proposed upstream; until they are released,
   Quarto's (`{#fig-x}`, `@fig-x`) are numbered too, with Quarto's words:
   "Figure 1", "Figures 1 and 2", "Equation 1"; `crossref: {fig-prefix: Fig.}`
   changes them. The export to Word numbers them the same way.
+  Suggestions kept in the text itself (CriticMarkup) are marked as changes:
+  insertions underlined in green, deletions struck through in red, highlights
+  in yellow, comments as small notes in the line. The preview's ▾ (or
+  Settings ▸ Editor) shows instead the text with all of them accepted, or all
+  rejected; Read Aloud reads the text with them accepted.
   Drag the split to resize; its width is kept for the window.
+- View ▸ Show Notes (⌥⌘N) shows the project's notes in the preview's place:
+  beside the text, or in a tab of their own as View ▸ Panes says (from that
+  tab, ⌥⌘N goes back to the text). They are one Markdown file of the
+  project, `notes.md` unless Project Settings names another (`notes` in
+  write.toml), made the first time. The file's name at the top of the pane
+  renames it, chooses another file or opens it in a tab. View ▸ Add Note
+  Here (⌥⇧⌘N), in a text or a PDF, starts a line at the end of the notes with
+  the date and a link to the place: `[discussion.md:35](discussion.md#L35)`,
+  `[synopsis.pdf p. 12](build/synopsis.pdf#page=12)`. With words selected,
+  they are quoted after the link and are its title:
+  `[discussion.md:35](discussion.md#L35 "far end") “far end”`. A ⌘-click on
+  such a link, or Follow in its tooltip, opens the file at the words, where
+  they are nearest to that line (else at the line, and it says so), or at
+  the page and the words from there. Every editor of the notes shows the
+  same text: what is typed and not saved (autosave off) goes to the others
+  too, each with a star by its name; File ▸ Save in the pane saves the notes.
+- Links: a click in a link of a Markdown text only puts the cursor there (to
+  edit it, in Live Preview too); ⌘-click (Ctrl elsewhere) follows it, and so
+  does Follow in the tooltip shown on hovering it. Following a link, there or
+  with a click in the preview, opens a web address in the browser and a file
+  of the computer in the app.
+- View ▸ Live Preview, ticked when on (also the M↓ button of the toolbar, and
+  Settings ▸ Editor; it was "Figures in the text"):
+  the Markdown shown as the preview has it, but on the lines the cursor or
+  the selection is on, which are as typed. Headings at the preview's sizes
+  with their section numbers, quotes with a bar at the left, code on a shade;
+  the marks (`#`, `**`, `*`, backticks, `>`, link brackets and URLs,
+  `{#…}` attributes, CriticMarkup delimiters) hidden; inline math rendered as
+  in the tooltips, citations as their labels ("Schoof (2007)", "(see Schoof
+  2007, p. 3)"), cross-references as "Figure 2", "Equation (1)" (always with
+  the word, whatever the front matter says the preview should write).
+  Display math, a figure alone on its line (image and caption) and the front
+  matter (its title) are drawn in place of their lines; with the cursor in
+  one, its text shows and the equation or figure stays drawn under it. A click
+  on what is drawn puts the cursor there. A key or a label not found, an
+  image missing, stays as typed. Tables are not drawn. In a LaTeX file it is
+  each figure under its line (a PDF figure as its first page), nothing else.
 - The sidebar at the left (View ▸ Show Sidebar, ⌥⌘S, or a click on the current
   project's tile) has three tabs; shown or not, its width and its tab are the same in all the
   project's tabs, and kept for the next time. Files: the project's folder as a tree (the
@@ -377,6 +428,16 @@ them) are proposed upstream; until they are released,
     change back and rejecting it leaves it out. The document must have nothing
     uncommitted. A sheet says what happened ("Jane Doe's edits since a1b2c3d,
     back as suggestions"); commit when you like (Git ▸ Commit…).
+  - In a project that keeps its review in the text (`review = "in-file"`),
+    both (and Compare as Suggestions…) write the changes into the document as
+    CriticMarkup instead of the
+    review's notes: `{++ ++}`, `{-- --}`, `{~~ ~> ~~}`, each followed by its
+    commit's author (`{>>@Jane Doe:<<}`), the marks Export as CriticMarkup
+    makes. The commit's round and date are not kept. A change on or right
+    against a mark the text has already is not marked: Review Commits… then
+    changes nothing and lists them (the text going back would lose them);
+    Review Branch… marks the others and lists those left out, as it does those
+    on words changed since.
   - Who made what comes from `git blame`, by line: two commits that changed the
     same line both count as the later one.
 - Settings (⌘, in the app menu; one window, every change

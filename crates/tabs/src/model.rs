@@ -173,6 +173,35 @@ impl Win {
         true
     }
 
+    /// A tab moved to the set of `project` (none: the loose files'), made when new, shown, the tab in front of it:
+    /// a file pinned to a project taken out of it, or put back (the pin of its tab). What is left of the set it came
+    /// from, as for a tab gone (`remove`), and the page of no file of the set it joins, to be closed. None when the
+    /// page is no tab, or already of that set.
+    pub fn transfer(&mut self, page: &str, project: Option<&Path>, keep: bool) -> Option<(Removed, Option<String>)> {
+        let s = self.set_of(page)?;
+        if self.sets[s].project.as_deref() == project || !self.sets[s].pages.iter().any(|p| p == page) {
+            return None;
+        }
+        let title = self.sets[s].titles.get(page).cloned();
+        let removed = self.remove(page, keep);
+        let i = match self.set_for(project) {
+            Some(i) => i,
+            None => {
+                self.sets.insert(0, Set { project: project.map(Path::to_path_buf), ..Set::default() });
+                0
+            }
+        };
+        self.raise(i);
+        let set = &mut self.sets[0];
+        let replaced = set.no_file.take();
+        set.pages.push(page.to_string());
+        set.front = Some(page.to_string());
+        if let Some(title) = title {
+            set.titles.insert(page.to_string(), title);
+        }
+        Some((removed, replaced))
+    }
+
     /// A set of loose files with `page` alone given to `project`, the file it now shows being of it.
     pub fn adopt(&mut self, page: &str, project: &Path) -> bool {
         match self.set_of(page) {
@@ -330,5 +359,27 @@ mod tests {
         assert_eq!(w.shown(), Some(Path::new("/a")));
         w.insert("2", None);
         assert!(!w.adopt("2", Path::new("/b")));
+    }
+
+    #[test]
+    fn a_tab_moves_out_of_its_project_to_the_loose_files_and_back() {
+        let mut w = win(&[("/a", &["p1", "p2"])]);
+        let (removed, replaced) = w.transfer("p2", None, true).unwrap();
+        assert_eq!(removed.emptied, None);
+        assert_eq!(replaced, None);
+        assert_eq!(w.shown(), None);
+        assert_eq!(w.sets[0].pages, ["p2"]);
+        assert_eq!(w.sets[0].front.as_deref(), Some("p2"));
+        assert_eq!(w.sets[w.set_for(Some(Path::new("/a"))).unwrap()].pages, ["p1"]);
+        // back: into its project's set, the loose set gone with its last tab
+        w.transfer("p2", Some(Path::new("/a")), true).unwrap();
+        assert_eq!(w.shown(), Some(Path::new("/a")));
+        assert_eq!(w.sets.len(), 1);
+        assert_eq!(w.sets[0].pages, ["p1", "p2"]);
+        // a project's last tab moved out: the project stays, to show with no file
+        let mut w = win(&[("/a", &["p1"])]);
+        let (removed, _) = w.transfer("p1", None, true).unwrap();
+        assert_eq!(removed.emptied.as_deref(), Some(Path::new("/a")));
+        assert!(w.transfer("p1", None, true).is_none());
     }
 }

@@ -5,6 +5,7 @@
 import {
   defaultKeymap,
   history,
+  historyField,
   historyKeymap,
   indentLess,
   indentMore,
@@ -305,6 +306,13 @@ export const COLUMN_WIDTH_EVENT = "columnwidth";
 /** The width of the column of text when it is readable (`--column`, set from the prefs), and the room the line
  *  numbers take beside it. */
 const COLUMN = "var(--column, 46em)";
+// `--column` a length, its em the editor's where it is set: not left as "46em" for each line to resolve with its own
+// font size, which made a heading's column wider (Live Preview's sizes) and its text start out of the column
+try {
+  CSS.registerProperty({ name: "--column", syntax: "<length>", inherits: true, initialValue: "736px" }); // 46em of 16px: no em in a registered initial value
+} catch {
+  // registered already (another editor's module), or a browser without it
+}
 const GUTTER = "3.5em";
 
 /** The numbers of the lines, quiet, on the page's background. */
@@ -341,8 +349,13 @@ const readable = EditorView.theme({
   },
   // more specific than the theme's padding of the lines, which it overrides
   ".cm-content .cm-line": { paddingInline: `max(18px, calc((100cqw - ${COLUMN}) / 2))` },
+  // the same room, for what stands at the column's right edge (Live Preview's slide numbers)
+  ".cm-content": { "--line-room": `max(18px, calc((100cqw - ${COLUMN}) / 2))` },
   ".cm-gutters": { paddingLeft: `max(0px, calc((100cqw - ${COLUMN}) / 2 - ${GUTTER}))` },
   ".cm-gutters ~ .cm-content .cm-line": { paddingLeft: "18px" },
+  // a block drawn between the lines (Live Preview's figures, display math, title): in the column, as the lines' text
+  ".cm-content > .cm-in-column": { marginInline: `max(18px, calc((100cqw - ${COLUMN}) / 2))` },
+  ".cm-gutters ~ .cm-content > .cm-in-column": { marginLeft: "18px" },
 });
 
 /** How near a margin line (px) the pointer takes it to drag. */
@@ -362,16 +375,28 @@ const columnDrag = ViewPlugin.fromClass(
       scroller.addEventListener("pointercancel", this.release);
     }
 
-    /** The places of the lines (px from the scroller's left), the size of an em, the room beside the column. */
+    /** The places of the lines (px from the scroller's left), the size of an em, the room beside the column, the
+     *  width the column and its margins are laid out in. The margin is read from the lines as the page laid them out,
+     *  not worked out again: with the page zoomed (the interface following the text), the container's width the
+     *  stylesheet goes by (`100cqw`) is not the scroller's width in the page's pixels, and the lines would be grabbed
+     *  where they are not drawn. */
     measure() {
       const scroller = this.view.scrollDOM;
       const em = parseFloat(getComputedStyle(this.view.contentDOM).fontSize) || 16;
       const room = 24;
-      const aside = this.view.dom.querySelector(".cm-gutters") ? 3.5 * em : 0;
-      const total = scroller.clientWidth;
-      const column = parseFloat(getComputedStyle(this.view.dom).getPropertyValue("--column")) * em || 46 * em;
-      const margin = (total - column) / 2;
-      return { em, room, aside, total, left: margin - aside - room, right: total - margin + room };
+      const style = getComputedStyle(this.view.dom);
+      // the line numbers' room (`--aside`, with them only), in em
+      const aside = (parseFloat(style.getPropertyValue("--aside")) || 0) * em;
+      // in px once registered (a length), else as set, in em
+      const set = style.getPropertyValue("--column").trim();
+      const column = (set.endsWith("px") ? parseFloat(set) : parseFloat(set) * em) || 46 * em;
+      const width = scroller.clientWidth;
+      // the lines' room each side: `max(18px, margin)`
+      const line = this.view.contentDOM.querySelector(".cm-line");
+      const laid = line ? parseFloat(getComputedStyle(line).paddingRight) : NaN;
+      const margin = laid > 18 ? laid : (this.view.dom.clientWidth - column) / 2;
+      const total = laid > 18 ? 2 * laid + column : this.view.dom.clientWidth;
+      return { em, room, aside, width, total, left: margin - aside - room, right: width - margin + room };
     }
 
     near(e: PointerEvent): boolean {
@@ -390,7 +415,7 @@ const columnDrag = ViewPlugin.fromClass(
       const m = this.measure();
       const x = e.clientX - scroller.getBoundingClientRect().left;
       // the margin each side, from whichever line is held
-      const margin = x < m.total / 2 ? x + m.aside + m.room : m.total - x + m.room;
+      const margin = x < m.width / 2 ? x + m.aside + m.room : m.width - x + m.room;
       const most = Math.min(TEXT_WIDTH.most, (m.total - 36) / m.em);
       this.width = Math.round(Math.max(TEXT_WIDTH.least, Math.min(most, (m.total - 2 * margin) / m.em)));
       this.view.dom.style.setProperty("--column", `${this.width}em`);
@@ -465,6 +490,8 @@ export type Options = {
   /** what an empty editor shows, the app's (Papers Review: how to write a review); none by default */
   placeholder?: string;
   extensions?: Extension[];
+  /** an undo history to start with (CodeMirror's `historyField` as JSON, kept by the app), for the same text */
+  history?: unknown;
 };
 
 const spellingSlot = new Compartment();
@@ -479,10 +506,7 @@ export function makeEditor(parent: HTMLElement, text: string, changed: (text: st
   const latexFile = options.latex ?? false;
   const mono = (options.mono ?? false) || latexFile;
   const complete = (!mono || latexFile) && options.completion;
-  return new EditorView({
-    parent,
-    state: EditorState.create({
-      doc: text,
+  const config = {
       extensions: [
         history(),
         drawSelection(),
@@ -525,9 +549,21 @@ export function makeEditor(parent: HTMLElement, text: string, changed: (text: st
         }),
         ...(options.extensions ?? []),
       ],
-    }),
-  });
+  };
+  // the history kept for this text, when there is one: undo goes back through what was done before
+  let state: EditorState | null = null;
+  if (options.history) {
+    try {
+      state = EditorState.fromJSON({ doc: text, selection: { ranges: [{ anchor: 0, head: 0 }], main: 0 }, history: options.history }, config, { history: historyField });
+    } catch {
+      state = null;
+    }
+  }
+  return new EditorView({ parent, state: state ?? EditorState.create({ doc: text, ...config }) });
 }
+
+/** The editor's undo history, as JSON (kept by the app between the page's loads). */
+export const historyOf = (view: EditorView): unknown => view.state.toJSON({ history: historyField }).history;
 
 /** The text replaced by `text` (read again from the file), not to be undone into: only the part that differs, so
  *  that the cursor and the history of what was typed elsewhere stay where they were. */

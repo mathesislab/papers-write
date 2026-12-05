@@ -11,6 +11,16 @@ use tauri_plugin_dialog::DialogExt;
 
 const FILE: &str = "settings.json";
 
+/// What the preview beside the text shows (in a tab of its own it always follows the view): the block the cursor is
+/// in, or the block at the top of the text's view (and the text follows the preview as it is scrolled).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PreviewFollows {
+    #[default]
+    Cursor,
+    View,
+}
+
 /// The font of the editors.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -76,7 +86,8 @@ pub struct Settings {
     /// the interface as large as the text asks: text set larger than the default makes the windows larger (`scale`)
     pub interface_follows_text: bool,
     pub line_numbers: bool,
-    /// the figures shown in the text, under their lines, rather than in a tooltip
+    /// Live Preview: the Markdown shown rendered in the editor but for the lines the cursor is on, the figures under
+    /// their lines (in a LaTeX file, only the figures). The key is the one of the option it was, "Figures in the text"
     pub inline_figures: bool,
     /// the spelling of the text checked as it is typed
     pub spelling: bool,
@@ -96,8 +107,10 @@ pub struct Settings {
     /// the user's colour among the review's authors, 1 to 6; none: from the name, as everyone's
     pub review_colour: Option<u8>,
 
-    /// the preview scrolled to the block the cursor is in
-    pub preview_follow: bool,
+    /// the preview scrolled to the block the cursor is in, or to what the text shows
+    pub preview_follows: PreviewFollows,
+    /// the suggestions in the text itself (CriticMarkup) in the preview: marked, all accepted, or all rejected
+    pub preview_changes: write_core::review::critic::view::Shown,
 
     /// the tools, each the file to run; empty: found as usual (PATH and the folders the app looks in)
     pub texmark_path: String,
@@ -109,14 +122,25 @@ pub struct Settings {
     /// `bard --text {text}`; empty: no Read Aloud in the menus
     pub read_aloud: String,
 
-    /// the files open as tabs of one window; off: each in a window of its own
-    pub tabs: bool,
+    /// each project in a window of its own, with no project bar (switched between as windows are); off: the projects
+    /// in one window, switched between by the project bar
+    pub project_windows: bool,
     /// a thin bar in the project's colour along the top of its windows
     pub project_colour_bar: bool,
     /// the project bar: always shown, shown on hover at the window's left edge, or hidden
     pub project_bar: ProjectBar,
     /// look for updates at start and twice a day; they are installed only when asked
     pub check_updates: bool,
+    /// the tabs not shown for this long have their page unloaded (minutes; 0: never), and at most this many keep
+    /// theirs, the most recently shown (Settings ▸ Window): a tab comes back as it was when shown again
+    pub unload_after: u32,
+    pub loaded_tabs: u32,
+    /// the most memory the app takes (GB; 0: no limit), its pages' processes with it: beyond, the least recently
+    /// shown tabs are unloaded too (Linux)
+    pub tabs_memory: u32,
+    /// the tabs of each window loaded at the start: the one in front, then the most recently shown (0: all); the
+    /// others as they are shown
+    pub tabs_at_start: u32,
 }
 
 impl Default for Settings {
@@ -133,22 +157,28 @@ impl Default for Settings {
             line_numbers: false,
             inline_figures: false,
             spelling: true,
-            autosave: true,
+            // off by default: a file is written when saved (⌘S), what is typed kept meanwhile as a draft
+            autosave: false,
             symbols: Vec::new(),
             review_name: String::new(),
             review_email: String::new(),
             review_initials: String::new(),
             review_colour: None,
-            preview_follow: true,
+            preview_follows: PreviewFollows::Cursor,
+            preview_changes: Default::default(),
             texmark_path: String::new(),
             quarto_path: String::new(),
             latexmk_path: String::new(),
             pandoc_path: String::new(),
             read_aloud: String::new(),
-            tabs: true,
+            project_windows: false,
             project_colour_bar: false,
             project_bar: ProjectBar::Shown,
             check_updates: true,
+            unload_after: 60,
+            loaded_tabs: 20,
+            tabs_memory: 5,
+            tabs_at_start: 1,
         }
     }
 }
@@ -273,7 +303,13 @@ fn put(app: &AppHandle, settings: Settings) {
     if who_changed {
         crate::review::identity_changed(app);
     }
-    sync_menu(app, &settings);
+    // the menu's items changed on the main thread, not waited for (from a command's thread, waiting for the main
+    // thread while it waits for something of this one would hang the app)
+    let (handle, shown) = (app.clone(), settings.clone());
+    let _ = app.run_on_main_thread(move || {
+        sync_menu(&handle, &shown);
+        crate::menu::read_aloud_item(&handle, Some(!shown.read_aloud.trim().is_empty()), None);
+    });
     if let Err(e) = app.emit("settings-changed", settings) {
         eprintln!("settings-changed: {e}");
     }
@@ -286,18 +322,25 @@ pub fn toggle_project_bar(app: &AppHandle) {
     put(app, settings);
 }
 
-/// The check mark of View ▸ Show Project Bar on Hover, as the settings say.
-fn sync_menu(app: &AppHandle, settings: &Settings) {
-    if let Some(item) = app.menu().and_then(|m| m.get("project-bar")).and_then(|k| k.as_check_menuitem().cloned()) {
-        let _ = item.set_checked(settings.project_bar == ProjectBar::Hover);
-    }
+/// The project bar's pin: pinned (always shown), or sliding in on hover.
+#[tauri::command]
+pub fn pin_project_bar(app: AppHandle) {
+    toggle_project_bar(&app);
 }
 
-/// View ▸ Show Figures in the Text: the figures in the text, or in their tooltips.
-pub fn toggle_inline_figures(app: &AppHandle) {
-    let mut settings = get();
-    settings.inline_figures = !settings.inline_figures;
-    put(app, settings);
+/// The check marks of View ▸ Show Project Bar on Hover and Live Preview, as the settings say.
+fn sync_menu(app: &AppHandle, settings: &Settings) {
+    if let Some(item) = app.menu().and_then(|m| m.get("project-bar")).and_then(|k| k.as_check_menuitem().cloned()) {
+        // macOS: Show Project Bar on Hover; elsewhere Pin the Project Bar (the other way round)
+        let _ = item.set_checked((settings.project_bar == ProjectBar::Hover) == cfg!(target_os = "macos"));
+    }
+    if let Some(item) = app.menu().and_then(|m| m.get("figures-inline")).and_then(|k| k.as_check_menuitem().cloned()) {
+        let _ = item.set_checked(settings.inline_figures);
+    }
+    // no project bar with a window for each project
+    if let Some(item) = app.menu().and_then(|m| m.get("project-bar")).and_then(|k| k.as_check_menuitem().cloned()) {
+        let _ = item.set_enabled(!settings.project_windows);
+    }
 }
 
 /// The narrowest and widest column of text (em).
@@ -349,6 +392,19 @@ pub fn toggle_full_width(app: &AppHandle) {
     put(app, settings);
 }
 
+/// View ▸ Live Preview: the text shown rendered but where the cursor is, or as typed.
+pub fn toggle_inline_figures(app: &AppHandle) {
+    let mut settings = get();
+    settings.inline_figures = !settings.inline_figures;
+    put(app, settings);
+}
+
+/// The toolbar's Live Preview (M↓): as View ▸ Live Preview.
+#[tauri::command]
+pub fn toggle_live_preview(app: AppHandle) {
+    toggle_inline_figures(&app);
+}
+
 /// The settings, for the Settings window and the document pages; the page asking zoomed as they say.
 #[tauri::command]
 pub fn settings(webview: tauri::Webview) -> Settings {
@@ -374,10 +430,68 @@ pub fn step_zoom(app: &AppHandle, by: f64) {
     put(app, settings);
 }
 
+/// The preview following the cursor or the view (the preview's ▾).
+#[tauri::command]
+pub fn set_preview_follows(app: AppHandle, how: PreviewFollows) {
+    let mut settings = get();
+    settings.preview_follows = how;
+    put(&app, settings);
+}
+
+/// The suggestions in the preview marked, all accepted or all rejected (the preview's ▾).
+#[tauri::command]
+pub fn set_preview_changes(app: AppHandle, how: write_core::review::critic::view::Shown) {
+    let mut settings = get();
+    settings.preview_changes = how;
+    put(&app, settings);
+}
+
+/// The Settings window, at `section` (a menu's Settings…).
+#[tauri::command]
+pub fn show_settings(app: AppHandle, section: Option<String>) {
+    show(&app, section.as_deref());
+}
+
 /// The settings changed in the Settings window.
 #[tauri::command]
-pub async fn set_settings(app: AppHandle, settings: Settings) {
+pub async fn set_settings(app: AppHandle, mut settings: Settings) {
+    // the projects' windows changed only once asked (`set_project_windows`)
+    let asked = settings.project_windows;
+    settings.project_windows = get().project_windows;
     put(&app, settings);
+    if asked != get().project_windows {
+        set_project_windows(&app, asked);
+    }
+}
+
+/// Settings ▸ Window ▸ Projects: after asking, the open windows regrouped at once (each
+/// project to a window of its own, or all into the window in front); with untitled text open, nothing is moved till it
+/// is saved or closed.
+pub fn set_project_windows(app: &AppHandle, on: bool) {
+    // the check mark and the Settings window as they were till it is done
+    put(app, get());
+    if crate::documents::untitled_with_text(app) {
+        crate::sheet::tell(app, None, "Windows", "Save or close the untitled text first: it has no file to be opened again from.", crate::sheet::Level::Warning);
+        return;
+    }
+    let (message, button) = if on {
+        ("Each open project moves to a window of its own, and the project bar goes: switch between projects as between windows. Loose files go to a window of their own.", "Separate Windows")
+    } else {
+        ("The open projects come together in the window in front, switched between by the project bar.", "One Window")
+    };
+    let handle = app.clone();
+    crate::sheet::ask_then(app, None, "Windows", message, crate::sheet::Level::Info, &[button, "Cancel"], move |answer| {
+        if answer.as_deref() == Some("Cancel") || answer.is_none() {
+            return;
+        }
+        let mut settings = get();
+        settings.project_windows = on;
+        put(&handle, settings);
+        if let Err(e) = crate::tabs::regroup(&handle) {
+            crate::sheet::tell(&handle, None, "Windows", e, crate::sheet::Level::Warning);
+        }
+        let _ = handle.emit("projects-changed", ());
+    });
 }
 
 /// The label of the Settings window: one, not a document.
@@ -461,7 +575,7 @@ mod tests {
         assert_eq!((s.editor_font, s.editor_size, s.indent), (EditorFont::System, 13.5, Indent::Two));
         assert!(s.readable_width && !s.line_numbers && s.spelling && s.symbols.is_empty());
         assert!((s.review_name.as_str(), s.review_email.as_str(), s.review_colour) == ("", "", None));
-        assert!(s.preview_follow && s.tabs && !s.project_colour_bar);
+        assert!(s.preview_follows == PreviewFollows::Cursor && !s.project_windows && !s.project_colour_bar);
         assert!(["texmark", "quarto", "latexmk", "pandoc"].iter().all(|t| s.tool(t).is_none()));
         // a file with nothing in it is the defaults
         assert_eq!(serde_json::from_str::<Settings>("{}").unwrap(), s);
@@ -469,16 +583,17 @@ mod tests {
 
     #[test]
     fn a_missing_key_keeps_its_default() {
-        let s: Settings = serde_json::from_str(r#"{"tabs": false, "indent": "tab"}"#).unwrap();
-        assert!(!s.tabs && s.preview_follow);
+        let s: Settings = serde_json::from_str(r#"{"project_windows": true, "indent": "tab"}"#).unwrap();
+        assert!(s.project_windows && s.preview_follows == PreviewFollows::Cursor);
         assert_eq!(s.indent, Indent::Tab);
     }
 
     #[test]
     fn keys_this_version_does_not_know_are_tolerated() {
-        // menu_bar: the app stayed in the menu bar, before it stayed in the Dock
+        // menu_bar: the app stayed in the menu bar, before it stayed in the Dock; tabs: each file in a window of its
+        // own, before the tabs were the only way
         let s: Settings = serde_json::from_str(r#"{"menu_bar": false, "tabs": false, "later": {"a": 1}}"#).unwrap();
-        assert!(!s.tabs);
+        assert!(!s.project_windows);
     }
 
     #[test]
@@ -503,16 +618,21 @@ mod tests {
             review_email: "a@example.org".into(),
             review_initials: "AR".into(),
             review_colour: Some(3),
-            preview_follow: false,
+            preview_follows: PreviewFollows::View,
+            preview_changes: write_core::review::critic::view::Shown::Accepted,
             texmark_path: "/opt/bin/texmark".into(),
             quarto_path: "/opt/bin/quarto".into(),
             latexmk_path: "/opt/bin/latexmk".into(),
             pandoc_path: "/opt/bin/pandoc".into(),
             read_aloud: "bard --text {text}".into(),
-            tabs: false,
+            project_windows: true,
             project_colour_bar: true,
             project_bar: ProjectBar::Hover,
             check_updates: false,
+            unload_after: 30,
+            loaded_tabs: 6,
+            tabs_memory: 3,
+            tabs_at_start: 3,
         };
         settings.save(&dir);
         assert_eq!(Settings::load(&dir), settings);

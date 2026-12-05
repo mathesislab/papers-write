@@ -1,6 +1,6 @@
 <script lang="ts">
   // The card of a project over the top of the window, like a macOS sheet (papers-review's info card and card of a
-  // new project, in one). A folder with write.toml: Project Info, its name, short name (the tile of the project
+  // new project, in one). A folder with write.toml: Project Settings, its name, short name (the tile of the project
   // bar), colour, main document, build folder, what builds the Markdown (texmark or Quarto) and library, and the
   // folder; written on Done, dropped on Cancel or Esc.
   // A folder without: New project, the name, short name, colour and main document (a Markdown or LaTeX file of the
@@ -38,14 +38,45 @@
   let keptBy = $state<string | null>(null);
   const notes = $derived(kind === "notes");
   let library = $state("");
+  /** the project's notes file (View ▸ Show Notes): notes.md when blank */
+  let notesFile = $state("");
+  /** what Go to File and Find in Project leave out (exclude.rs): one pattern a line */
+  let gitignore = $state(true);
+  let hide = $state("");
+  let show = $state("");
+  /** View ▸ Show Build, Show Review */
+  let showBuild = $state(true);
+  let showReview = $state(true);
+  type Found = { what: string; value: string; source: string };
+  /** what the folder says of itself (detect.rs) */
+  let found = $state.raw<Found[]>([]);
+  /** the documents found to be main ones (a \documentclass, chapters:) */
+  const foundMains = $derived(found.filter((f) => f.what === "main").map((f) => f.value));
+  /** What each finding is, for the list. */
+  const FOUND: Record<string, string> = {
+    git: "Version control",
+    settings: "Settings",
+    quarto: "Quarto project",
+    latexmk: "latexmk",
+    main: "Main document",
+    template: "Journal template",
+    deck: "Slides",
+    outputs: "Outputs",
+    sources: "Sources folder",
+    "outputs-folder": "Outputs folder",
+    bibliography: "Bibliography",
+  };
   let error = $state("");
   /** asked of the app, not yet answered */
   let busy = $state(false);
 
   const folder = $derived(root.slice(root.lastIndexOf("/") + 1));
   const fresh = $derived(card !== null && !card.defined);
-  /** the documents to choose from: the folder's, and the main one should it not be among them */
-  const documents = $derived(card ? [...new Set([...card.manifest.main.slice(0, 1), ...card.documents])] : []);
+  /** the documents to choose from: the main one, those found to be main ones, then the folder's */
+  const documents = $derived(card ? [...new Set([...card.manifest.main.slice(0, 1), ...foundMains, ...card.documents])] : []);
+
+  /** The patterns of a field, one a line. */
+  const lines = (text: string) => text.split("\n").map((l) => l.trim()).filter(Boolean);
 
   /** Nothing but spaces: not set. */
   const blank = (text: string) => text.trim() || null;
@@ -66,9 +97,17 @@
       engine = m.engine ?? "texmark";
       reviewStore = m.review ?? "notes";
       library = m.library ?? "";
+      notesFile = m.notes ?? "";
       keptBy = await invoke<string | null>("kept_by", { root }).catch(() => null);
       kind = m.kind ?? (!next.defined && keptBy ? "notes" : "paper");
-      main = m.main[0] ?? likelyMain(next.documents) ?? (next.defined ? "" : NEW);
+      gitignore = m.gitignore ?? true;
+      hide = (m.hide ?? []).join("\n");
+      show = (m.show ?? []).join("\n");
+      showBuild = m.show_build ?? kind !== "notes";
+      showReview = m.show_review ?? kind !== "notes";
+      // a project's main document is its own choice: none unless set (a new one's card suggests one)
+      main = m.main[0] ?? (next.defined ? "" : (likelyMain(next.documents) ?? NEW));
+      found = await invoke<Found[]>("project_found", { root }).catch(() => []);
     } catch (e) {
       error = String(e);
     }
@@ -102,9 +141,16 @@
       // notes and none set: unset still
       review: was.review === null && reviewStore === "notes" ? null : reviewStore,
       library: blank(library),
+      notes: blank(notesFile),
       profile: was.profile,
       // a paper and none set: unset still
       kind: was.kind === null && kind === "paper" ? null : kind,
+      gitignore: gitignore ? null : false,
+      hide: lines(hide),
+      show: lines(show),
+      // as they stand unless changed: unset stays unset
+      show_build: was.show_build === null && showBuild === (kind !== "notes") ? null : showBuild,
+      show_review: was.show_review === null && showReview === (kind !== "notes") ? null : showReview,
     };
   }
 
@@ -129,8 +175,13 @@
   }
 
   async function chooseLibrary() {
-    const chosen = await invoke<string | null>("choose_library", { root }).catch((e) => ((error = String(e)), null));
+    const chosen = await invoke<string | null>("choose_in_project", { root, what: "library" }).catch((e) => ((error = String(e)), null));
     if (chosen) library = chosen;
+  }
+
+  async function chooseNotes() {
+    const chosen = await invoke<string | null>("choose_in_project", { root, what: "notes" }).catch((e) => ((error = String(e)), null));
+    if (chosen) notesFile = chosen;
   }
 
   function focus(input: HTMLInputElement) {
@@ -145,7 +196,7 @@
 <svelte:window onkeydown={(e) => e.key === "Escape" && card?.defined && cancel()} />
 
 <div class="scrim" role="presentation" {@attach overPage}></div>
-<form class="card" aria-label={fresh ? "New project" : "Project Info"} onsubmit={(e) => (e.preventDefault(), submit())}>
+<form class="card" aria-label={fresh ? "New project" : "Project Settings"} onsubmit={(e) => (e.preventDefault(), submit())}>
   {#if fresh}<h2>New project</h2>{/if}
   {#if card}
     <div class="grid">
@@ -189,8 +240,9 @@
         <select id="project-main" bind:value={main}>
           {#each documents as path (path)}<option value={path}>{path}</option>{/each}
           {#if fresh}<option value={NEW}>New paper…</option>{/if}
-          {#if !fresh && !documents.length}<option value="">None</option>{/if}
+          {#if !fresh}<option value="">None</option>{/if}
         </select>
+        {#if !fresh && foundMains.length}<span class="hint">found: {foundMains.join(", ")}</span>{/if}
         {#if main === NEW}
           <input bind:value={paper} placeholder="paper.md" aria-label="Name of the new paper" autocomplete="off" spellcheck="false" />
           {#if existing}
@@ -235,6 +287,38 @@
           <button type="button" onclick={chooseLibrary}>Choose…</button>
         </div>
 
+        <label for="project-notes">Notes</label>
+        <div class="row">
+          <input id="project-notes" class="grow" bind:value={notesFile} placeholder="notes.md" autocomplete="off" spellcheck="false" />
+          <button type="button" onclick={chooseNotes}>Choose…</button>
+        </div>
+
+        <span class="label">Go to File, Find in Project</span>
+        <div class="search">
+          <label class="check"><input type="checkbox" bind:checked={gitignore} /> Leave out what .gitignore ignores</label>
+          <span class="hint">Hidden files and build*, _build, dist, node_modules, target, __pycache__, venv are left out too. One pattern a line, as in .gitignore: a name anywhere (*.log), a path from the folder (data/raw/).</span>
+          <div class="patterns">
+            <label>Also leave out <textarea bind:value={hide} rows="2" placeholder="data/raw/" spellcheck="false"></textarea></label>
+            <label>Bring back <textarea bind:value={show} rows="2" placeholder="build-full/thesis.pdf" spellcheck="false"></textarea></label>
+          </div>
+        </div>
+
+        <span class="label">Shown</span>
+        <div class="row">
+          <label class="check"><input type="checkbox" bind:checked={showBuild} /> Build</label>
+          <label class="check"><input type="checkbox" bind:checked={showReview} /> Review</label>
+          <span class="hint">as View ▸ Show Build and Show Review</span>
+        </div>
+
+        {#if found.length}
+          <span class="label">Found in the folder</span>
+          <ul class="found">
+            {#each found as f (f.what + f.value + f.source)}
+              <li><span class="what">{FOUND[f.what] ?? f.what}</span> {f.value}{#if f.source !== f.value && f.source !== "folder"} <span class="hint">({f.source})</span>{/if}</li>
+            {/each}
+          </ul>
+        {/if}
+
         <span class="label">Folder</span>
         <div class="row">
           <span class="path" title={root}>{root.replace(/^\/Users\/[^/]+/, "~")}</span>
@@ -251,6 +335,48 @@
 </form>
 
 <style>
+  .found {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: 12px;
+    max-height: 9em;
+    overflow: auto;
+  }
+  .found .what {
+    color: var(--muted);
+  }
+  .search {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .check {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+  }
+  .patterns {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .patterns label {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .patterns textarea {
+    font: 12px ui-monospace, monospace;
+    padding: 4px 6px;
+    color: var(--fg);
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    resize: vertical;
+  }
   h2 {
     margin: 0 0 14px;
     font-size: 13px;

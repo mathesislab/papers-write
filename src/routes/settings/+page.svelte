@@ -4,7 +4,7 @@
   // saving as the text is typed, the preview following the cursor, the symbols typed (the defaults each turned off if
   // not wanted, and the user's own).
   // Review: the user's name, e-mail and colour (empty: from the git configuration, as before). Build: where texmark,
-  // Quarto, latexmk and pandoc are (empty: found as usual, which the hint says). Window: files as tabs, the menu bar icon,
+  // Quarto, latexmk and pandoc are (empty: found as usual, which the hint says). Window: the projects in one window or each in its own, the menu bar icon,
   // the appearance (light, dark or the system's).
   // Every change is kept at once (settings.json of the app's data folder); the windows are told as it changes.
 
@@ -49,6 +49,9 @@
   ];
 
   let settings = $state<Settings | null>(null);
+  /** the speech tools found, for Read Aloud */
+  let speakers = $state<{ name: string; command: string }[]>([]);
+  void invoke<{ name: string; command: string }[]>("speakers_found").then((s) => (speakers = s)).catch(() => {});
   let tab = $state<Tab>("editor");
   /** where each tool is found as usual: the path, or null; undefined until asked */
   let found = $state<Record<Tool, string | null> | undefined>();
@@ -121,15 +124,62 @@
     };
   });
 
+  /** what is looked for in all the tabs: the rows whose label or hint has it, shown together (a section whose title
+   *  has it, all its rows) */
+  let query = $state("");
+  let search = $state<HTMLInputElement>();
+  let panels = $state<HTMLElement>();
+  const searching = $derived(query.trim().length > 0);
+  /** a row found for the search */
+  let matched = $state(true);
+  $effect(() => {
+    const q = query.trim().toLowerCase();
+    if (!panels || !settings) return;
+    const has = (el: Element | null | undefined) => (el?.textContent ?? "").toLowerCase().includes(q);
+    let anywhere = false;
+    for (const panel of panels.querySelectorAll<HTMLElement>(".panel")) {
+      let any = false;
+      for (const section of panel.querySelectorAll<HTMLElement>("section")) {
+        const titled = has(section.querySelector("h2"));
+        const rows = [...section.querySelectorAll<HTMLElement>(".row")];
+        let shown = 0;
+        for (const row of rows) {
+          const hit = !q || titled || has(row);
+          row.classList.toggle("unmatched", !hit);
+          if (hit) shown++;
+        }
+        const hit = !q || titled || shown > 0 || (rows.length === 0 && has(section));
+        section.classList.toggle("unmatched", !hit);
+        any ||= hit;
+      }
+      panel.classList.toggle("matched", !!q && any);
+      anywhere ||= any;
+    }
+    matched = !q || anywhere;
+  });
+
   /** ⌘1…⌘4 show a tab. Esc with no field in focus closes the window (a field gives up the focus first). */
   function key(e: KeyboardEvent) {
+    // ⌘F: the search
+    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "f") {
+      e.preventDefault();
+      search?.focus();
+      search?.select();
+      return;
+    }
     const n = e.metaKey && !e.shiftKey && !e.altKey && !e.ctrlKey ? Number(e.code.replace("Digit", "")) : NaN;
     if (n >= 1 && n <= TABS.length) {
       e.preventDefault();
       tab = TABS[n - 1].id;
+      query = "";
       return;
     }
     if (e.key !== "Escape") return;
+    // the search emptied first
+    if (searching && document.activeElement === search) {
+      query = "";
+      return;
+    }
     const field = document.activeElement;
     if (field instanceof HTMLElement && field !== document.body) field.blur();
     else getCurrentWindow().close();
@@ -147,14 +197,17 @@
           id="tab-{t.id}"
           aria-selected={tab === t.id}
           aria-controls="panel-{t.id}"
-          class:on={tab === t.id}
+          class:on={!searching && tab === t.id}
           title={keyNames(`⌘${i + 1}`)}
-          onclick={() => (tab = t.id)}>{t.name}</button
+          onclick={() => ((tab = t.id), (query = ""))}>{t.name}</button
         >
       {/each}
+      <input class="search" type="search" placeholder="Search" aria-label="Search the settings" title={keyNames("⌘F")} bind:this={search} bind:value={query} />
     </div>
 
-    <div class="panel" role="tabpanel" id="panel-editor" aria-labelledby="tab-editor" hidden={tab !== "editor"}>
+    <div class="panels" class:searching bind:this={panels}>
+
+    <div class="panel" role="tabpanel" id="panel-editor" aria-labelledby="tab-editor" hidden={!searching && tab !== "editor"}>
       <section>
         <h2>Editor</h2>
         <label class="row">
@@ -198,8 +251,8 @@
         </label>
         <label class="row">
           <span>
-            <span class="label">Figures in the text</span>
-            <span class="hint">Each figure shown under its line; off: in a tooltip over it. Also View ▸ Show Figures in the Text</span>
+            <span class="label">Live Preview</span>
+            <span class="hint">The text shown as the preview has it (headings, emphasis, math, citations, figures), but the line or block the cursor is in, shown as typed; in a LaTeX file, the figures under their lines. Also View ▸ Live Preview</span>
           </span>
           <input type="checkbox" class="switch" bind:checked={settings.inline_figures} onchange={save} />
         </label>
@@ -219,10 +272,24 @@
         </label>
         <label class="row">
           <span>
-            <span class="label">Preview follows the cursor</span>
-            <span class="hint">The preview scrolled to the block the cursor is in</span>
+            <span class="label">Preview follows</span>
+            <span class="hint">The block the cursor is in, or what the text shows (the text then follows the preview too). A preview in a tab of its own always follows what the text shows</span>
           </span>
-          <input type="checkbox" class="switch" bind:checked={settings.preview_follow} onchange={save} />
+          <select bind:value={settings.preview_follows} onchange={save}>
+            <option value="cursor">The Cursor</option>
+            <option value="view">The View</option>
+          </select>
+        </label>
+        <label class="row">
+          <span>
+            <span class="label">Suggestions in the preview</span>
+            <span class="hint">The suggestions and comments kept in the text itself (CriticMarkup): marked as changes, or the text with all of them accepted, or all rejected</span>
+          </span>
+          <select bind:value={settings.preview_changes} onchange={save}>
+            <option value="marked">Marked</option>
+            <option value="accepted">All Accepted</option>
+            <option value="original">All Rejected</option>
+          </select>
         </label>
       </section>
 
@@ -277,7 +344,7 @@
       </section>
     </div>
 
-    <div class="panel" role="tabpanel" id="panel-review" aria-labelledby="tab-review" hidden={tab !== "review"}>
+    <div class="panel" role="tabpanel" id="panel-review" aria-labelledby="tab-review" hidden={!searching && tab !== "review"}>
       <section>
         <h2>You in the review</h2>
         <label class="row">
@@ -333,7 +400,7 @@
       </section>
     </div>
 
-    <div class="panel" role="tabpanel" id="panel-build" aria-labelledby="tab-build" hidden={tab !== "build"}>
+    <div class="panel" role="tabpanel" id="panel-build" aria-labelledby="tab-build" hidden={!searching && tab !== "build"}>
       <section>
         <h2>Tools</h2>
         <p class="intro">Empty: the tool is found on PATH, else in the usual folders (Homebrew, conda, MacTeX).</p>
@@ -363,7 +430,7 @@
       </section>
     </div>
 
-    <div class="panel" role="tabpanel" id="panel-read-aloud" aria-labelledby="tab-read-aloud" hidden={tab !== "read-aloud"}>
+    <div class="panel" role="tabpanel" id="panel-read-aloud" aria-labelledby="tab-read-aloud" hidden={!searching && tab !== "read-aloud"}>
       <section>
         <h2>Read Aloud</h2>
         <label class="row">
@@ -377,18 +444,37 @@
           </span>
           <input class="text path" bind:value={settings.read_aloud} onchange={save} placeholder={"bard --text {text}"} autocomplete="off" spellcheck="false" aria-label="Read Aloud command" />
         </label>
+        {#if speakers.length}
+          <div class="row">
+            <span class="grow"><span class="label">Found on this computer</span><span class="hint">A click puts its command above</span></span>
+            <span class="speakers">
+              {#each speakers as s (s.name)}
+                <button onclick={() => settings && ((settings.read_aloud = s.command), save())} title={s.command}>{s.name}</button>
+              {/each}
+            </span>
+          </div>
+        {/if}
       </section>
     </div>
 
-    <div class="panel" role="tabpanel" id="panel-window" aria-labelledby="tab-window" hidden={tab !== "window"}>
+    <div class="panel" role="tabpanel" id="panel-window" aria-labelledby="tab-window" hidden={!searching && tab !== "window"}>
       <section>
         <h2>Window</h2>
         <label class="row">
           <span>
-            <span class="label">Open files as tabs</span>
-            <span class="hint">Off: each file in a window of its own. Applies to the files opened from now on</span>
+            <span class="label">Projects</span>
+            <span class="hint">One window, the project bar switching between projects; or each project in a window of its own, switched between as windows are. Asks first, then moves the open projects at once</span>
           </span>
-          <input type="checkbox" class="switch" bind:checked={settings.tabs} onchange={save} />
+          <select
+            value={settings.project_windows ? "own" : "one"}
+            onchange={(e) => {
+              if (settings) settings.project_windows = e.currentTarget.value === "own";
+              save();
+            }}
+          >
+            <option value="one">In one window</option>
+            <option value="own">Each in its own window</option>
+          </select>
         </label>
         <label class="row">
           <span>
@@ -396,6 +482,34 @@
             <span class="hint">A thin bar in the project's colour along the top of its windows</span>
           </span>
           <input type="checkbox" class="switch" bind:checked={settings.project_colour_bar} onchange={save} />
+        </label>
+        <label class="row">
+          <span>
+            <span class="label">Unload tabs not shown for</span>
+            <span class="hint">Minutes (0: never). Their page is freed, and loaded again as it was when the tab is shown: its place, its undo history, its panes</span>
+          </span>
+          <input class="text number" type="number" min="0" max="1440" bind:value={settings.unload_after} onchange={save} />
+        </label>
+        <label class="row">
+          <span>
+            <span class="label">Tabs kept loaded</span>
+            <span class="hint">At most, the most recently shown; the others are unloaded the same way</span>
+          </span>
+          <input class="text number" type="number" min="1" max="100" bind:value={settings.loaded_tabs} onchange={save} />
+        </label>
+        <label class="row">
+          <span>
+            <span class="label">Memory at most</span>
+            <span class="hint">GB, the pages of the tabs included (0: no limit). Beyond, the tabs shown longest ago are unloaded the same way (Linux)</span>
+          </span>
+          <input class="text number" type="number" min="0" max="256" bind:value={settings.tabs_memory} onchange={save} />
+        </label>
+        <label class="row">
+          <span>
+            <span class="label">Tabs loaded at start</span>
+            <span class="hint">In each window, the tab in front and then the most recently shown (0: all). All tabs are back; the others load when first shown</span>
+          </span>
+          <input class="text number" type="number" min="0" max="100" bind:value={settings.tabs_at_start} onchange={save} />
         </label>
         <label class="row">
           <span>
@@ -418,9 +532,9 @@
         <label class="row">
           <span>
             <span class="label">Project bar</span>
-            <span class="hint">The projects at the left of the windows. On hover: hidden till the pointer comes to the window's left edge (View ▸ Show Project Bar on Hover)</span>
+            <span class="hint">The projects at the left of the windows (with the projects in one window). On hover: hidden till the pointer comes to the window's left edge; also in the View menu, and the bar's own pin</span>
           </span>
-          <select bind:value={settings.project_bar} onchange={save}>
+          <select bind:value={settings.project_bar} disabled={settings.project_windows} onchange={save}>
             <option value="shown">Always shown</option>
             <option value="hover">On hover</option>
             <option value="hidden">Hidden</option>
@@ -429,7 +543,7 @@
       </section>
     </div>
 
-    <div class="panel" role="tabpanel" id="panel-updates" aria-labelledby="tab-updates" hidden={tab !== "updates"}>
+    <div class="panel" role="tabpanel" id="panel-updates" aria-labelledby="tab-updates" hidden={!searching && tab !== "updates"}>
       <section>
         <h2>Updates</h2>
         <div class="row">
@@ -460,12 +574,23 @@
         </label>
       </section>
     </div>
+    {#if searching && !matched}<p class="none">No setting has “{query.trim()}”.</p>{/if}
+    </div>
 
     <footer>Changes apply at once.</footer>
   </main>
 {/if}
 
 <style>
+  .speakers {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    justify-content: flex-end;
+  }
+  .number {
+    width: 5em;
+  }
   :global(html, body) {
     margin: 0;
     background: var(--bg);
@@ -520,6 +645,39 @@
   }
   .panel[hidden] {
     display: none;
+  }
+  /* the tabs' panels; searching, all those with a row found, one after the other, scrolled together */
+  .panels {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .panels.searching {
+    overflow-y: auto;
+  }
+  .panels.searching .panel {
+    flex: none;
+    overflow: visible;
+  }
+  .panels.searching .panel:not(.matched),
+  .panels :global(.unmatched) {
+    display: none;
+  }
+  .none {
+    margin: 24px;
+    text-align: center;
+    color: var(--muted);
+  }
+  .search {
+    margin-left: 12px;
+    width: 10em;
+    padding: 3px 8px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--bg);
+    color: var(--fg);
+    font: inherit;
   }
 
   footer {

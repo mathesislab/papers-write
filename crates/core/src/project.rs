@@ -1,12 +1,14 @@
-//! A project: a folder with `write.toml`, which says what the files do not (the name, short name and colour, the
-//! main document, the build folder, what builds its Markdown, the library searched). A document belongs to the project of the nearest folder
-//! above it that has one. The file is read as written; a change writes only its own keys, so the comments and the
-//! keys the app does not know stay.
+//! A project (a workspace): a folder with `write.toml`, which says what the files do not (the name, short name and
+//! colour, the main document, the build folder, what builds its Markdown, the library searched), or a folder opened
+//! as one (`set_opened`), which has no such file till a setting of it is changed. A document belongs to the project of
+//! the nearest folder above it that is either. The file is read as written; a change writes only its own keys, so the
+//! comments and the keys the app does not know stay.
 
 use std::fmt;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::RwLock;
 
 use serde::{Deserialize, Deserializer, Serialize};
 use toml_edit::{Array, DocumentMut, Item, value};
@@ -21,6 +23,9 @@ pub const BUILD: &str = "build";
 
 /// The main document a new project can start with: the paper-draft skeleton.
 pub const PAPER: &str = "paper.md";
+
+/// The project's notes file, unless write.toml names another (`notes`).
+pub const NOTES: &str = "notes.md";
 
 #[derive(Debug)]
 pub enum Error {
@@ -156,6 +161,21 @@ pub struct Manifest {
     /// a paper (none) or a folder of notes
     #[serde(default)]
     pub kind: Option<Kind>,
+    /// Go to File and Find in Project: the project's `.gitignore` followed (none: it is), paths left out besides
+    /// the usual output folders, and paths brought back (exclude.rs); gitignore's patterns
+    pub gitignore: Option<bool>,
+    #[serde(default)]
+    pub hide: Vec<String>,
+    #[serde(default)]
+    pub show: Vec<String>,
+    /// the project's notes (View ▸ Show Notes), relative to the folder: `notes.md` without
+    pub notes: Option<PathBuf>,
+    /// View ▸ Show Build: the Build button and menu shown (none: they are, but in a folder of notes)
+    #[serde(default)]
+    pub show_build: Option<bool>,
+    /// View ▸ Show Review: the review's tools shown (none: they are, but in a folder of notes)
+    #[serde(default)]
+    pub show_review: Option<bool>,
 }
 
 /// `main = "paper.md"` or `main = ["paper.md", "supplement.md"]`.
@@ -189,11 +209,23 @@ pub fn build_dir_of(document: &Path) -> PathBuf {
     }
 }
 
-/// The folder of the project `path` belongs to: the nearest folder that has a `write.toml`, from the folder of `path`
-/// (or `path` itself, a folder) upwards.
+/// The folders opened as projects (the app's project bar): projects without a `write.toml` of their own.
+static OPENED: RwLock<Vec<PathBuf>> = RwLock::new(Vec::new());
+
+/// The folders opened as projects, as the app has them now: a folder among them is a project without `write.toml`.
+pub fn set_opened(folders: Vec<PathBuf>) {
+    *OPENED.write().unwrap_or_else(|e| e.into_inner()) = folders;
+}
+
+/// The folder of the project `path` belongs to: the nearest folder that has a `write.toml` or was opened as a project,
+/// from the folder of `path` (or `path` itself, a folder) upwards.
 pub fn find(path: &Path) -> Option<PathBuf> {
     let start = if path.is_dir() { path } else { path.parent()? };
-    start.ancestors().find(|dir| dir.join(MANIFEST).is_file()).map(Path::to_path_buf)
+    let opened = OPENED.read().unwrap_or_else(|e| e.into_inner());
+    start
+        .ancestors()
+        .find(|dir| dir.join(MANIFEST).is_file() || opened.iter().any(|o| o == dir))
+        .map(Path::to_path_buf)
 }
 
 impl Project {
@@ -203,6 +235,10 @@ impl Project {
             return Err(Error::NotAFolder(root.to_path_buf()));
         }
         let path = root.join(MANIFEST);
+        // a folder opened as a project, without `write.toml`: nothing said yet (the file written at its first change)
+        if !path.exists() {
+            return Ok(Project { root: root.to_path_buf(), manifest: Manifest::default(), document: DocumentMut::new() });
+        }
         let text = fs::read_to_string(&path).map_err(|e| Error::Read(path.clone(), e))?;
         let document: DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| Error::Manifest(path.clone(), e.to_string()))?;
         let manifest = toml_edit::de::from_str(&text).map_err(|e| Error::Manifest(path, e.to_string()))?;
@@ -294,6 +330,36 @@ impl Project {
         if manifest.kind != old.kind {
             text(doc, "kind", manifest.kind.filter(|k| *k != Kind::Paper).map(Kind::name));
         }
+        if manifest.gitignore != old.gitignore {
+            match manifest.gitignore {
+                Some(false) => doc["gitignore"] = value(false),
+                _ => {
+                    doc.remove("gitignore");
+                }
+            }
+        }
+        if manifest.notes != old.notes {
+            text(doc, "notes", path(&manifest.notes).as_deref());
+        }
+        for (key, new, was) in [("show_build", manifest.show_build, old.show_build), ("show_review", manifest.show_review, old.show_review)] {
+            if new != was {
+                match new {
+                    Some(on) => doc[key] = value(on),
+                    None => {
+                        doc.remove(key);
+                    }
+                }
+            }
+        }
+        for (key, new, was) in [("hide", &manifest.hide, &old.hide), ("show", &manifest.show, &old.show)] {
+            if new != was {
+                if new.is_empty() {
+                    doc.remove(key);
+                } else {
+                    doc[key] = Item::Value(new.iter().map(String::as_str).collect::<Array>().into());
+                }
+            }
+        }
     }
 
     /// The name, else the folder's.
@@ -313,6 +379,17 @@ impl Project {
         self.manifest.main.iter().map(|m| self.root.join(m)).collect()
     }
 
+    /// Whether the Build button and menu are shown (View ▸ Show Build): as `write.toml` says, else but in a folder of
+    /// notes.
+    pub fn shows_build(&self) -> bool {
+        self.manifest.show_build.unwrap_or(self.manifest.kind != Some(Kind::Notes))
+    }
+
+    /// Whether the review's tools are shown (View ▸ Show Review): as `write.toml` says, else but in a folder of notes.
+    pub fn shows_review(&self) -> bool {
+        self.manifest.show_review.unwrap_or(self.manifest.kind != Some(Kind::Notes))
+    }
+
     /// The main document (the first), by its path.
     pub fn main(&self) -> Option<PathBuf> {
         self.mains().into_iter().next()
@@ -321,6 +398,15 @@ impl Project {
     /// The build folder.
     pub fn build_dir(&self) -> PathBuf {
         self.root.join(self.manifest.build.as_deref().unwrap_or(Path::new(BUILD)))
+    }
+
+    /// The project's notes file (`notes` of write.toml, else `notes.md`), by its path; `~/` is the home folder.
+    pub fn notes(&self) -> PathBuf {
+        let notes = self.manifest.notes.as_deref().unwrap_or(Path::new(NOTES));
+        match (notes.strip_prefix("~"), std::env::var_os("HOME")) {
+            (Ok(rest), Some(home)) => PathBuf::from(home).join(rest),
+            _ => self.root.join(notes),
+        }
     }
 
     /// The library searched, by its path (`~/` is the home folder).
@@ -349,6 +435,13 @@ impl Manifest {
             profile: text(&self.profile),
             review: self.review,
             kind: self.kind.filter(|k| *k != Kind::Paper),
+            gitignore: self.gitignore.filter(|g| !g),
+            hide: self.hide.iter().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect(),
+            show: self.show.iter().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect(),
+            // the default one: unset
+            notes: path(&self.notes).filter(|p| p != Path::new(NOTES)),
+            show_build: self.show_build,
+            show_review: self.show_review,
         }
     }
 }
@@ -558,6 +651,20 @@ mod tests {
     }
 
     #[test]
+    fn the_notes_file_notes_md_unless_write_toml_names_another() {
+        let root = folder();
+        let mut project = Project::create(&root, &Manifest::default()).unwrap();
+        assert_eq!(project.notes(), root.join(NOTES));
+        project.set(&Manifest { notes: Some("ideas.md".into()), ..project.manifest.clone() }).unwrap();
+        assert!(fs::read_to_string(root.join(MANIFEST)).unwrap().contains("notes = \"ideas.md\""));
+        assert_eq!(Project::read(&root).unwrap().notes(), root.join("ideas.md"));
+        // the default named: the key taken out
+        project.set(&Manifest { notes: Some(NOTES.into()), ..project.manifest.clone() }).unwrap();
+        assert!(!fs::read_to_string(root.join(MANIFEST)).unwrap().contains("notes"));
+        assert_eq!(project.manifest.notes, None);
+    }
+
+    #[test]
     fn created_once_and_written_key_by_key_keeping_the_rest() {
         let root = folder();
         let manifest = Manifest {
@@ -651,5 +758,41 @@ mod tests {
         assert_eq!(short_count(9949), "9.9k");
         assert_eq!(short_count(9950), "10k");
         assert_eq!(short_count(12_400), "12k");
+    }
+
+    #[test]
+    fn a_folder_opened_is_a_project_without_write_toml() {
+        let root = std::env::temp_dir().join(format!("pw-opened-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("src/deep")).unwrap();
+        fs::write(root.join("src/deep/a.md"), "").unwrap();
+        let root = root.canonicalize().unwrap();
+        let file = root.join("src/deep/a.md");
+        assert_eq!(find(&file), None);
+        set_opened(vec![root.clone()]);
+        assert_eq!(find(&file), Some(root.clone()));
+        let project = Project::of(&file).unwrap().unwrap();
+        assert_eq!(project.main(), None);
+        assert!(!root.join(MANIFEST).exists());
+        // a write.toml nearer the file wins
+        fs::write(root.join("src/write.toml"), "").unwrap();
+        assert_eq!(find(&file), Some(root.join("src")));
+        set_opened(Vec::new());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_build_and_review_shown_but_in_a_folder_of_notes_and_as_set() {
+        let root = std::env::temp_dir().join(format!("pw-shown-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join(MANIFEST), "kind = \"notes\"\n").unwrap();
+        let mut project = Project::read(&root).unwrap();
+        assert!(!project.shows_build() && !project.shows_review());
+        project.set(&Manifest { show_build: Some(true), ..project.manifest.clone() }).unwrap();
+        assert!(fs::read_to_string(root.join(MANIFEST)).unwrap().contains("show_build = true"));
+        let project = Project::read(&root).unwrap();
+        assert!(project.shows_build() && !project.shows_review());
+        let _ = fs::remove_dir_all(&root);
     }
 }

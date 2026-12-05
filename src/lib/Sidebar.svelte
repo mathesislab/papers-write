@@ -13,7 +13,9 @@
   import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
   import { onMount } from "svelte";
   import { FileTree, type Node } from "papers-write/project";
-  import { Outline, type Heading } from "papers-write/editor";
+  import type { Heading } from "papers-write/editor";
+  import OutlineTree from "$lib/OutlineTree.svelte";
+  import { listen } from "$lib/events";
   import Search from "./Search.svelte";
 
   let {
@@ -27,6 +29,8 @@
     onheading,
     onsay,
     onclose,
+    oninfo,
+    loose = false,
   }: {
     /** the folder shown: the project's, or the document's */
     root: string;
@@ -44,7 +48,36 @@
     onsay: (what: string) => void;
     /** the sidebar hidden (× of the search) */
     onclose: () => void;
+    /** the project's info (Project Settings…): the folder is a project's, its line of what was found and ⚙ shown */
+    oninfo?: () => void;
+    /** the window's loose files (tabs of no project) shown: said at the top, the folder that of the file in front */
+    loose?: boolean;
   } = $props();
+
+  type Found = { what: string; value: string; source: string };
+  /** what the project's folder says of itself (detect.rs), read in the background */
+  let found = $state.raw<Found[]>([]);
+
+  /** The line of what was found, the most telling first: "Quarto book · Marp deck · thesis.tex · git". */
+  function foundLine(all: Found[]): string {
+    const name = (path: string) => path.slice(path.lastIndexOf("/") + 1);
+    const parts: string[] = [];
+    for (const f of all.filter((f) => f.what === "quarto")) parts.push(f.value === "project" ? "Quarto" : `Quarto ${f.value}`);
+    for (const f of all.filter((f) => f.what === "deck")) parts.push(`${f.value.startsWith("Marp") ? "Marp" : "Quarto"} slides: ${name(f.source)}`);
+    for (const f of all.filter((f) => f.what === "template")) parts.push(`${f.value.replace("texmark: ", "")}: ${name(f.source)}`);
+    for (const f of all.filter((f) => f.what === "main").slice(0, 2)) parts.push(name(f.value));
+    if (all.some((f) => f.what === "latexmk")) parts.push("latexmk");
+    if (all.some((f) => f.what === "git")) parts.push("git");
+    return [...new Set(parts)].join(" · ");
+  }
+
+  $effect(() => {
+    const at = root;
+    if (!oninfo) return void (found = []);
+    void invoke<Found[]>("project_found", { root: at })
+      .then((f) => at === root && (found = f))
+      .catch(() => {});
+  });
 
   let files = $state.raw<Node[]>([]);
   let search = $state<Search>();
@@ -63,6 +96,56 @@
     root;
     refresh();
   });
+
+  /** The outline of the whole document the text is part of (a thesis or book: its main document and chapters), as
+   *  the app last read it (preview.rs `document_outline`); none: the text's own headings alone. */
+  type Whole = { files: string[]; headings: { file: number; level: number; number: string; title: string }[] };
+  let whole = $state.raw<Whole | null>(null);
+  async function loadWhole() {
+    whole = await invoke<Whole | null>("document_outline").catch(() => null);
+  }
+  $effect(() => {
+    void front;
+    void loadWhole();
+  });
+  onMount(() => {
+    // the other chapters read anew (their table made again aside)
+    const unlisten = listen("preview-labels", loadWhole);
+    return () => void unlisten.then((f) => f());
+  });
+
+  /** The outline's lines: the whole document's headings, the text's own as it is typed (with the whole's numbers);
+   *  else the text's headings. Each says where it goes: one of the text's, or the `nth` of its title in a file. */
+  type Line = { level: number; title: string; number?: string; own?: number; file?: string; nth?: number };
+  const lines = $derived.by<Line[]>(() => {
+    const here = whole?.files.indexOf(front ?? "") ?? -1;
+    if (!whole || here < 0) return headings.map((h, i) => ({ level: h.level, title: h.title, number: h.number, own: i }));
+    const out: Line[] = [];
+    whole.files.forEach((file, f) => {
+      const theirs = whole!.headings.filter((h) => h.file === f);
+      if (f === here) {
+        headings.forEach((h, i) => out.push({ level: h.level, title: h.title, number: theirs[i]?.number || h.number, own: i }));
+        return;
+      }
+      const seen = new Map<string, number>();
+      for (const h of theirs) {
+        const nth = seen.get(h.title) ?? 0;
+        seen.set(h.title, nth + 1);
+        out.push({ level: h.level, title: h.title, number: h.number || undefined, file, nth });
+      }
+    });
+    return out;
+  });
+  const currentLine = $derived(here < 0 ? -1 : lines.findIndex((l) => l.own === here));
+
+  /** A line chosen: the text's heading gone to, or the other file opened at the heading. */
+  async function chosen(i: number) {
+    const line = lines[i];
+    if (line.own !== undefined) return onheading(headings[line.own]);
+    if (!line.file) return;
+    const at = await invoke<number | null>("heading_place", { path: line.file, title: line.title, nth: line.nth ?? 0 }).catch(() => null);
+    await invoke("open_at", { path: line.file, at: at ?? 0, end: at ?? 0 }).catch((e) => onsay(String(e)));
+  }
 
   /** The search's field, its tab shown. */
   export function find() {
@@ -114,9 +197,17 @@
     {#each TABS as [id, name] (id)}
       <button role="tab" aria-selected={tab === id} class:on={tab === id} onclick={() => (id === "search" ? find() : (tab = id))}>{name}</button>
     {/each}
+    {#if oninfo}<button class="close" onclick={oninfo} title="Project Settings…: its settings, and what was found in its folder" aria-label="Project Settings">⚙</button>{/if}
     <!-- the sidebar hidden, as View ▸ Show Sidebar and a click on the project's tile do -->
     <button class="close" onclick={onclose} title="Hide Sidebar" aria-label="Hide Sidebar">×</button>
   </div>
+  {#if loose && tab === "files"}
+    <div class="found loose" title="Files from anywhere, of no project: a tab's pin puts one back in the project it was taken from"><svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M3 8l2-4h14l2 4M3 8h18v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1zM9.5 12h5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" /></svg><span>Loose Files: the folder of the file in front</span></div>
+  {:else if oninfo && tab === "files"}
+    {@const line = foundLine(found)}
+    <!-- what the folder says of itself, a click to see it all and change it -->
+    <button class="found" onclick={oninfo} title="Found in the folder (Project Settings… to see and change it)">{line || "A folder"}</button>
+  {/if}
   <div class="body" class:hidden={tab !== "files"}>
     {#if trashing}
       {@const node = trashing}
@@ -142,7 +233,7 @@
   </div>
   <div class="body" class:hidden={tab !== "outline"}>
     {#if outlined}
-      <Outline {headings} current={here} onselect={onheading} />
+      <OutlineTree entries={lines} current={currentLine} onselect={chosen} />
     {:else}
       <p class="none">No outline for this file</p>
     {/if}
@@ -195,6 +286,34 @@
     color: var(--fg);
     background: var(--chip);
     font-weight: 600;
+  }
+  .found {
+    flex: none;
+    display: block;
+    width: 100%;
+    text-align: left;
+    font: inherit;
+    font-size: 11px;
+    color: var(--muted);
+    background: none;
+    border: none;
+    border-bottom: 1px solid var(--line);
+    padding: 4px 10px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    cursor: pointer;
+  }
+  .found.loose {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .found.loose:hover {
+    color: var(--muted);
+  }
+  .found:hover {
+    color: var(--fg);
   }
   .body {
     flex: 1;

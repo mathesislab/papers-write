@@ -8,7 +8,7 @@ import type { EditorState, Extension } from "@codemirror/state";
 import { EditorView, hoverTooltip, type Tooltip } from "@codemirror/view";
 import { cellLabels, refKindOf } from "./lang/cite.ts";
 import { latexMathAt } from "./lang/tex-math.ts";
-import { headingTitle } from "./outline.ts";
+import { headingTitle, type Heading } from "./outline.ts";
 import type { HoverSources } from "./types.ts";
 
 type SyntaxNode = ReturnType<ReturnType<typeof syntaxTree>["resolve"]>;
@@ -18,7 +18,8 @@ export type Target =
   | { kind: "math"; tex: string; display: boolean; from: number; to: number }
   | { kind: "citation"; key: string; from: number; to: number }
   | { kind: "ref"; key: string; from: number; to: number }
-  | { kind: "image"; path: string; from: number; to: number };
+  | { kind: "image"; path: string; from: number; to: number }
+  | { kind: "link"; target: string; title: string | null; from: number; to: number };
 
 const MATH_NODES = new Set(["InlineMath", "DisplayMath", "MathEnvironment"]);
 export const INCLUDE = /\\includegraphics\*?(?:\[[^\]]*\])?\{([^}]*)\}/g;
@@ -34,8 +35,8 @@ export function environmentTex(text: string): string {
   return (WRAPPERS.exec(clean)?.[1] ?? clean).trim();
 }
 
-/** The formula of a math node and whether it is displayed. */
-function mathOf(state: EditorState, node: SyntaxNode): { tex: string; display: boolean } | null {
+/** The formula of a math node (InlineMath, DisplayMath, MathEnvironment) and whether it is displayed. */
+export function mathOf(state: EditorState, node: SyntaxNode): { tex: string; display: boolean } | null {
   if (node.name === "MathEnvironment") return { tex: environmentTex(state.sliceDoc(node.from, node.to)), display: true };
   const marks = node.getChildren("MathMark");
   if (marks.length < 2) return null;
@@ -64,6 +65,13 @@ export function targetAt(state: EditorState, pos: number, side: -1 | 1 = 1): Tar
       const path = url ? imagePath(state.sliceDoc(url.from, url.to)) : "";
       return isFile(path) ? { kind: "image", path, from, to } : null;
     }
+    if (name === "Link" || name === "Autolink") {
+      const url = node.getChild("URL");
+      if (!url) return null;
+      const target = state.sliceDoc(url.from, url.to).replace(/^<(.*)>$/, "$1");
+      const title = node.getChild("LinkTitle");
+      return { kind: "link", target, title: title ? unquote(state.sliceDoc(title.from, title.to)) : null, from, to };
+    }
   }
   // a LaTeX file has no math nodes: its formulas are found in the text
   if (isTex(state)) {
@@ -82,6 +90,9 @@ export function targetAt(state: EditorState, pos: number, side: -1 | 1 = 1): Tar
   }
   return null;
 }
+
+/** A link's title as written (`"…"`, `'…'` or `(…)`), without its quotes and escapes. */
+export const unquote = (title: string) => title.slice(1, -1).replace(/\\(.)/g, "$1");
 
 const KINDS: Record<string, string> = { fig: "Figure", eq: "Equation", tbl: "Table", sec: "Section", lst: "Listing" };
 const SHORT = 220;
@@ -176,6 +187,64 @@ export function labelTarget(state: EditorState, key: string): string | null {
   return kind ? `${kind}: ${text}` : text;
 }
 
+/** The numbers of the document's labels, as the preview's filter (crossref.lua) gives them: figures, tables and
+ *  listings counted in order by their labels (`{#fig:x}`, a code cell's `#| label: fig-x`); equations counted in
+ *  order, each numbered one (labelled, or an environment without a star) once, its labels all of its number; sections
+ *  numbered as `headings` (the outline) has them. `equations` are the numbers of the equations by where they begin. */
+export function labelNumbers(state: EditorState, headings: readonly Heading[]): { labels: Map<string, string>; equations: Map<number, string> } {
+  const labels = new Map<string, string>();
+  const equations = new Map<number, string>();
+  const counts: Record<string, number> = {};
+  const count = (kind: string) => String((counts[kind] = (counts[kind] ?? 0) + 1));
+  const sections = new Map(headings.flatMap((h) => (h.number ? [[h.from, h.number] as const] : [])));
+  const tree = syntaxTree(state);
+  // labels in order: those of the text, and those of code cells
+  const events: { at: number; keys: string[]; equation?: boolean }[] = [];
+  const counted = new Set<number>();
+  const namesIn = (node: SyntaxNode) => node.getChildren("LabelName").map((n) => state.sliceDoc(n.from, n.to));
+  tree.iterate({
+    enter(n) {
+      if (n.name === "DisplayMath" || n.name === "MathEnvironment") {
+        const keys: string[] = [];
+        n.node.cursor().iterate((c) => void (c.name === "LabelName" && keys.push(state.sliceDoc(c.from, c.to))));
+        // `$$ x $$ {#eq:x}` in a paragraph: the attributes after it
+        const next = n.node.nextSibling;
+        const attributes = next?.name === "Attributes" && !state.sliceDoc(n.to, next.from).trim() ? next : null;
+        if (attributes) counted.add(attributes.from), keys.push(...namesIn(attributes));
+        const starred = n.name === "MathEnvironment" && /^\\begin\{[^}]*\*\}/.test(state.sliceDoc(n.from, n.from + 40));
+        if (n.name === "MathEnvironment" ? !starred : keys.length) events.push({ at: n.from, keys, equation: true });
+        return false;
+      }
+      if (n.name === "Attributes" && !counted.has(n.from)) events.push({ at: n.from, keys: namesIn(n.node) });
+    },
+  });
+  for (const c of cellLabels(tree, state.doc.toString())) events.push({ at: c.from, keys: [c.key] });
+  events.sort((a, b) => a.at - b.at);
+  for (const e of events) {
+    if (e.equation) {
+      const n = count("eq");
+      equations.set(e.at, n);
+      for (const key of e.keys) labels.set(key, n);
+      continue;
+    }
+    for (const key of e.keys) {
+      const kind = refKindOf(key);
+      if (kind === "sec") {
+        const number = sections.get(state.doc.lineAt(e.at).from);
+        if (number) labels.set(key, number);
+      } else if (kind && kind !== "eq" && !labels.has(key)) labels.set(key, count(kind));
+    }
+  }
+  return { labels, equations };
+}
+
+/** What a reference to `key` reads, its label numbered `number`: "Figure 2", "Equation (3)", "Section 2.1". */
+export function refText(key: string, number: string): string {
+  const kind = refKindOf(key) ?? "";
+  const n = kind === "eq" ? `(${number})` : number;
+  return KINDS[kind] ? `${KINDS[kind]} ${n}` : n;
+}
+
 const THUMBNAIL = 240;
 
 /** The tooltip of what `source` made of `target`, or null. */
@@ -220,6 +289,29 @@ async function contentOf(view: EditorView, target: Target, sources: HoverSources
       dom.textContent = text;
       return dom;
     }
+    case "link": {
+      const follow = sources.link;
+      if (!follow) return null;
+      const head = document.createElement("div");
+      head.className = "cm-hover-link";
+      const where = document.createElement("span");
+      where.textContent = target.target;
+      const button = document.createElement("button");
+      button.textContent = "Follow";
+      button.title = "Ctrl-click on the link does it too";
+      // the editor keeps the keys: the press is not a click in the text
+      button.addEventListener("mousedown", (e) => e.preventDefault());
+      button.addEventListener("click", () => follow(target.target, target.title));
+      head.append(where, button);
+      dom.append(head);
+      if (target.title) {
+        const quoted = document.createElement("div");
+        quoted.className = "cm-hover-quote";
+        quoted.textContent = `“${short(target.title)}”`;
+        dom.append(quoted);
+      }
+      return dom;
+    }
   }
 }
 
@@ -229,10 +321,14 @@ const theme = EditorView.theme({
   ".cm-hover-head": { fontWeight: "650" },
   ".cm-hover-math": { fontSize: "1.15em", overflowX: "auto" },
   ".cm-hover-image img": { display: "block", height: "auto", maxHeight: "240px" },
+  ".cm-hover-link": { display: "flex", alignItems: "center", gap: "10px" },
+  ".cm-hover-link span": { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", opacity: "0.8" },
+  ".cm-hover-link button": { font: "inherit", padding: "1px 10px", cursor: "pointer" },
+  ".cm-hover-quote": { fontStyle: "italic", opacity: "0.8", marginTop: "3px" },
 });
 
-/** The tooltips of the editor: 300 ms after the pointer stops over a formula, a citation key, an image or a
- *  cross-reference; none while a button is down (a selection being made). */
+/** The tooltips of the editor: 300 ms after the pointer stops over a formula, a citation key, an image, a
+ *  cross-reference or a link (Follow); none while a button is down (a selection being made). */
 export function hover(sources: HoverSources): Extension {
   let down = false;
   const release = () => {

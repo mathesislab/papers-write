@@ -14,7 +14,9 @@
 
 pub mod bib;
 pub mod colour;
+pub mod detect;
 pub mod exchange;
+pub mod exclude;
 pub mod files;
 pub mod frontmatter;
 pub mod latex;

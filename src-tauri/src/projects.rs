@@ -1,6 +1,6 @@
 //! The projects (`write_core::project`): File ▸ Open Project… (a folder: with `write.toml` it joins the project bar
 //! and its main document opens; without, the window in front asks for what to write in one), the project bar of a
-//! project's documents (a tile per project, the main document's words and its open suggestions), Project Info….
+//! project's documents (a tile per project, the main document's words and its open suggestions), Project Settings….
 //! The bar and the recent projects are kept in the app's data folder (`state.rs`). A change to them or to a
 //! `write.toml` goes to every window as `projects-changed`.
 
@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, EventTarget, Manager, Webview};
+use tauri::{AppHandle, Emitter, Manager, Webview};
 use crate::sheet::{self, Level};
 use tauri_plugin_dialog::DialogExt;
 use write_core::colour::Colour;
@@ -38,6 +38,8 @@ pub struct Tile {
     /// the main document's words and its open suggestions
     detail: Option<String>,
     missing: bool,
+    /// the window's loose files (tabs of no project), not a project
+    loose: bool,
 }
 
 /// The project of a window's document.
@@ -72,6 +74,9 @@ fn data_dir(app: &AppHandle) -> Option<PathBuf> {
 }
 
 /// What the app keeps, changed by `f` and written back when it changed.
+/// Whether the folders of the bar were told to the core once (at the first reading of the state).
+static OPENED_SET: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 pub(crate) fn with_saved<T>(app: &AppHandle, f: impl FnOnce(&mut Saved) -> T) -> T {
     let dir = data_dir(app);
     let state = app.state::<Projects>();
@@ -79,6 +84,10 @@ pub(crate) fn with_saved<T>(app: &AppHandle, f: impl FnOnce(&mut Saved) -> T) ->
     let saved = slot.get_or_insert_with(|| dir.as_deref().map(Saved::load).unwrap_or_default());
     let before = saved.clone();
     let out = f(saved);
+    // the folders of the bar are projects, a `write.toml` or not (project::find)
+    if saved.bar != before.bar || !OPENED_SET.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        project::set_opened(saved.bar.clone());
+    }
     if *saved != before
         && let Some(dir) = &dir
     {
@@ -134,7 +143,7 @@ pub fn clear_recent(app: &AppHandle) {
     with_saved(app, Saved::clear_recent);
 }
 
-fn changed(app: &AppHandle) {
+pub fn changed(app: &AppHandle) {
     let _ = app.emit("projects-changed", ());
 }
 
@@ -168,10 +177,11 @@ fn tile(root: &Path, current: bool) -> Tile {
             id: s(root),
             name: project.name(),
             short: project.manifest.short.clone(),
-            colour: project.manifest.colour.unwrap_or(Colour::None),
+            colour: colour_of(&project),
             current,
             detail: detail(&project),
             missing: false,
+            loose: false,
         },
         Err(_) => Tile {
             id: s(root),
@@ -181,6 +191,7 @@ fn tile(root: &Path, current: bool) -> Tile {
             current,
             detail: None,
             missing: true,
+            loose: false,
         },
     }
 }
@@ -194,15 +205,22 @@ pub struct Offered {
     current: bool,
 }
 
-/// Switch Project's list: the projects of the bar, then the others opened recently; each once, those that are there.
+/// Switch Project's list: the project switched from last first, then the projects of the bar and the others opened
+/// recently; each once, those that are there.
 #[tauri::command]
 pub fn project_list(app: AppHandle, window: Webview) -> Vec<Offered> {
     let current = crate::tabs::project_of_page(&app, window.label());
     let mut roots = with_saved(&app, |saved| saved.bar.clone());
-    for root in recent(&app) {
-        if !roots.contains(&root) {
-            roots.push(root);
+    let recent = recent(&app);
+    for root in &recent {
+        if !roots.contains(root) {
+            roots.push(root.clone());
         }
+    }
+    // the project switched from last first (Enter switches back and forth between two), the others as they are
+    if let Some(i) = recent.iter().find(|r| current.as_deref() != Some(r.as_path())).and_then(|r| roots.iter().position(|x| x == r)) {
+        let last = roots.remove(i);
+        roots.insert(0, last);
     }
     roots
         .into_iter()
@@ -211,7 +229,7 @@ pub fn project_list(app: AppHandle, window: Webview) -> Vec<Offered> {
             Some(Offered {
                 root: s(&root),
                 name: project.name(),
-                colour: project.manifest.colour.unwrap_or(Colour::None),
+                colour: colour_of(&project),
                 current: current.as_deref() == Some(root.as_path()),
             })
         })
@@ -223,20 +241,52 @@ pub fn project_list(app: AppHandle, window: Webview) -> Vec<Offered> {
 #[tauri::command]
 pub async fn project_bar(app: AppHandle, window: Webview) -> Bar {
     let project = crate::tabs::project_of_page(&app, window.label()).and_then(|root| Project::read(&root).ok());
-    let Some(project) = project else {
-        return Bar { current: None, tiles: Vec::new() };
+    // each project in a window of its own: no bar, the project (its colour) only
+    if crate::settings::get().project_windows {
+        if crate::tabs::window_of(&app, window.label()).is_none() {
+            return Bar { current: None, tiles: Vec::new() };
+        }
+        let current = match project {
+            Some(project) => Current { root: s(&project.root), name: project.name(), colour: colour_of(&project) },
+            None => Current { root: String::new(), name: "Loose Files".into(), colour: Colour::None },
+        };
+        return Bar { current: Some(current), tiles: Vec::new() };
+    }
+    let roots = with_saved(&app, |saved| saved.bar.clone());
+    let loose_tile = |current: bool| Tile {
+        id: String::new(),
+        name: "Loose Files".into(),
+        short: None,
+        colour: Colour::None,
+        current,
+        detail: None,
+        missing: false,
+        loose: true,
     };
-    let mut roots = with_saved(&app, |saved| saved.bar.clone());
+    let Some(project) = project else {
+        // a tab of no project: the loose files of its window, their tile the current one
+        if crate::tabs::window_of(&app, window.label()).is_none() {
+            return Bar { current: None, tiles: Vec::new() };
+        }
+        let mut tiles: Vec<Tile> = roots.iter().map(|root| tile(root, false)).collect();
+        tiles.push(loose_tile(true));
+        return Bar { current: Some(Current { root: String::new(), name: "Loose Files".into(), colour: Colour::None }), tiles };
+    };
+    let mut roots = roots;
     if !roots.contains(&project.root) {
         roots.push(project.root.clone());
+    }
+    let mut tiles: Vec<Tile> = roots.iter().map(|root| tile(root, *root == project.root)).collect();
+    if crate::tabs::has_loose(&app, window.label()) {
+        tiles.push(loose_tile(false));
     }
     Bar {
         current: Some(Current {
             root: s(&project.root),
             name: project.name(),
-            colour: project.manifest.colour.unwrap_or(Colour::None),
+            colour: colour_of(&project),
         }),
-        tiles: roots.iter().map(|root| tile(root, *root == project.root)).collect(),
+        tiles,
     }
 }
 
@@ -244,17 +294,13 @@ pub async fn project_bar(app: AppHandle, window: Webview) -> Bar {
 /// (tabs.rs: its tabs as left, or as saved, else its main document).
 #[tauri::command]
 pub fn switch_project(app: AppHandle, root: String) -> Result<(), String> {
+    // the loose files' tile
+    if root.is_empty() {
+        return if crate::tabs::show_loose(&app) { Ok(()) } else { Err("No loose files in this window".into()) };
+    }
     let project = Project::read(Path::new(&root)).map_err(|e| e.to_string())?;
     with_saved(&app, |saved| saved.opened(&project.root));
     crate::tabs::show_project(&app, &project.root, crate::tabs::Target::Front)
-}
-
-/// A tile's Open in New Window: the project in a window of its own (the one that shows it, if one does).
-#[tauri::command]
-pub fn open_project_in_new_window(app: AppHandle, root: String) -> Result<(), String> {
-    let project = Project::read(Path::new(&root)).map_err(|e| e.to_string())?;
-    with_saved(&app, |saved| saved.opened(&project.root));
-    crate::tabs::show_project(&app, &project.root, crate::tabs::Target::New)
 }
 
 /// A project's tile dragged to place `to` in the bar.
@@ -281,10 +327,23 @@ pub fn move_in_bar(app: AppHandle, root: String, to: usize) {
     }
 }
 
-#[tauri::command]
-pub fn remove_from_bar(app: AppHandle, root: String) {
-    with_saved(&app, |saved| saved.removed(Path::new(&root)));
-    changed(&app);
+/// A project closed (Close Project): out of the bar; File ▸ Open Recent opens it again, on its tabs as they were.
+pub fn closed(app: &AppHandle, root: &Path) {
+    with_saved(app, |saved| saved.removed(root));
+    changed(app);
+}
+
+/// A project's colour: as `write.toml` says; a folder opened without one, a colour of its path (the same each time,
+/// nothing written: Project Settings's Done writes it).
+fn colour_of(project: &Project) -> Colour {
+    if let Some(colour) = project.manifest.colour {
+        return colour;
+    }
+    if project.root.join(project::MANIFEST).exists() {
+        return Colour::None;
+    }
+    let hash = project.root.to_string_lossy().bytes().fold(0u32, |h, b| h.wrapping_mul(31).wrapping_add(b as u32));
+    Colour::ALL[hash as usize % Colour::ALL.len()]
 }
 
 /// The colours of the projects of the bar.
@@ -300,7 +359,8 @@ fn in_use(app: &AppHandle) -> Vec<Colour> {
 pub fn project_card(app: AppHandle, root: String) -> Result<Card, String> {
     let root = PathBuf::from(root);
     let (defined, manifest) = match Project::read(&root) {
-        Ok(project) => (true, project.manifest),
+        // a folder opened without write.toml: its colour as its tile has it
+        Ok(project) => (true, Manifest { colour: Some(colour_of(&project)).filter(|c| *c != Colour::None).or(project.manifest.colour), ..project.manifest }),
         Err(_) if !root.join(project::MANIFEST).exists() && root.is_dir() => (
             false,
             Manifest { colour: Some(Colour::next(&in_use(&app))), ..Manifest::default() },
@@ -320,6 +380,7 @@ pub fn project_card(app: AppHandle, root: String) -> Result<Card, String> {
 pub fn set_project_info(app: AppHandle, root: String, manifest: Manifest) -> Result<(), String> {
     let mut project = Project::read(Path::new(&root)).map_err(|e| e.to_string())?;
     project.set(&manifest).map_err(|e| e.to_string())?;
+    let _ = app.emit("tools-changed", ());
     changed(&app);
     Ok(())
 }
@@ -387,28 +448,18 @@ pub fn create_project(app: AppHandle, window: Webview, root: String, manifest: M
     documents::open_file(&app, &root.join(main))
 }
 
-/// A folder opened as a project: with `write.toml`, in the bar and its main document opened; without, the window
-/// of text in front (a new one when there is none: a PDF's window has no card) asks for what to write in one.
+/// A folder opened as a project, at once: in the bar, its files last open shown again, or its main document, or its
+/// page of no file. Nothing is asked and nothing written in it: without `write.toml` it is a project all the same
+/// (project::find), the file written at the first setting of it changed.
 pub fn open(app: &AppHandle, root: &Path) -> Result<(), String> {
     let root = root.canonicalize().map_err(|e| format!("{}: {e}", root.display()))?;
     if !root.is_dir() {
         return Err(format!("{}: not a folder", root.display()));
     }
-    if root.join(project::MANIFEST).is_file() {
-        let project = Project::read(&root).map_err(|e| e.to_string())?;
-        with_saved(app, |saved| saved.opened(&root));
-        changed(app);
-        return crate::tabs::show_project(app, &project.root, crate::tabs::Target::Front);
-    }
-    let text = documents::front(app).filter(|w| !documents::path_of(app, w.label()).is_some_and(|p| documents::is_pdf(&p)));
-    let label = match text {
-        Some(window) => window.label().to_string(),
-        None => documents::make(app, None).map_err(|e| e.to_string())?,
-    };
-    app.state::<Projects>().asking.lock().unwrap().insert(label.clone(), root);
-    let _ = app.emit_to(EventTarget::webview(&label), "asking-project", ());
-    crate::tabs::select(app, &label);
-    Ok(())
+    let project = Project::read(&root).map_err(|e| e.to_string())?;
+    with_saved(app, |saved| saved.opened(&root));
+    changed(app);
+    crate::tabs::show_project(app, &project.root, crate::tabs::Target::Front)
 }
 
 /// A project of Open Recent opened as Open Project… opens one; what went wrong is told in a dialog.
@@ -433,17 +484,89 @@ pub fn choose(app: &AppHandle) {
     });
 }
 
-/// The library of a project chosen, a `.bib` file, by its path relative to the project's folder when it is inside it;
-/// none when the dialog was cancelled.
+/// A file of a project chosen for Project Settings: its library (`library`: a `.bib` file) or its notes (`notes`: a
+/// Markdown file), by its path relative to the project's folder when it is inside it; none when the dialog was
+/// cancelled.
 #[tauri::command]
-pub async fn choose_library(app: AppHandle, root: String) -> Option<String> {
-    let path = app
-        .dialog()
-        .file()
-        .set_title("Library")
-        .set_directory(&root)
-        .add_filter("BibTeX", &["bib"])
-        .blocking_pick_file()
-        .and_then(|f| f.into_path().ok())?;
+pub async fn choose_in_project(app: AppHandle, root: String, what: String) -> Option<String> {
+    let path = pick_file(&app, Path::new(&root), &what)?;
     Some(path.strip_prefix(&root).map(s).unwrap_or_else(|_| s(&path)))
+}
+
+/// The dialog that chooses a file of the project at `root`: `what` it is to be, `library` or `notes`.
+pub fn pick_file(app: &AppHandle, root: &Path, what: &str) -> Option<PathBuf> {
+    let (title, kind, extensions): (&str, &str, &[&str]) = match what {
+        "notes" => ("Notes", "Markdown", &["md", "markdown", "qmd", "txt"]),
+        _ => ("Library", "BibTeX", &["bib"]),
+    };
+    app.dialog().file().set_title(title).set_directory(root).add_filter(kind, extensions).blocking_pick_file().and_then(|f| f.into_path().ok())
+}
+
+/// What the page's project shows of the writing tools (View ▸ Show Build, Show Review): both outside a project.
+#[derive(Serialize, Clone, Copy)]
+pub struct Tools {
+    pub build: bool,
+    pub review: bool,
+}
+
+/// The project of a page: that of its tab, else that of its file.
+fn project_of_page(app: &AppHandle, label: &str) -> Option<Project> {
+    let root = crate::tabs::project_of_page(app, label).or_else(|| documents::path_of(app, label).and_then(|f| project::find(&f)))?;
+    Project::read(&root).ok()
+}
+
+fn tools_of_page(app: &AppHandle, label: &str) -> Tools {
+    project_of_page(app, label).map_or(Tools { build: true, review: true }, |p| Tools { build: p.shows_build(), review: p.shows_review() })
+}
+
+/// What the page's project shows of the writing tools.
+#[tauri::command]
+pub fn tools_of(window: Webview) -> Tools {
+    tools_of_page(window.app_handle(), window.label())
+}
+
+/// View ▸ Show Build and Show Review ticked as the project of the page in front has them (none: ticked, off).
+pub fn sync_tools_menu(app: &AppHandle, label: &str) {
+    let has = project_of_page(app, label).is_some();
+    let tools = tools_of_page(app, label);
+    for (id, on) in [("show-build", tools.build), ("show-review", tools.review)] {
+        if let Some(item) = app.menu().and_then(|m| m.get(id)).and_then(|k| k.as_check_menuitem().cloned()) {
+            let _ = item.set_checked(on);
+            let _ = item.set_enabled(has);
+        }
+    }
+}
+
+/// The build (`build`) or the review's tools of `project` shown or not, written in its `write.toml` (made then, if it
+/// has none); the pages told (`tools-changed`).
+fn set_tools(app: &AppHandle, project: &mut Project, build: bool, on: bool) -> Result<(), String> {
+    let mut manifest = project.manifest.clone();
+    if build {
+        manifest.show_build = Some(on);
+    } else {
+        manifest.show_review = Some(on);
+    }
+    project.set(&manifest).map_err(|e| e.to_string())?;
+    let _ = app.emit("tools-changed", ());
+    Ok(())
+}
+
+/// View ▸ Show Build (`build`) or Show Review: turned over for the project of the page in front.
+pub fn toggle_tools(app: &AppHandle, build: bool) {
+    let Some(front) = documents::front(app) else { return };
+    let label = front.label().to_string();
+    if let Some(mut project) = project_of_page(app, &label) {
+        let on = !if build { project.shows_build() } else { project.shows_review() };
+        if let Err(e) = set_tools(app, &mut project, build, on) {
+            sheet::tell(app, None, "Show Build and Review", e, Level::Error);
+        }
+    }
+    sync_tools_menu(app, &label);
+}
+
+/// What the folder of a project says of itself (write_core::detect), read off the main thread: the sidebar's line of
+/// what was found, Project Settings's list.
+#[tauri::command]
+pub async fn project_found(root: String) -> Vec<write_core::detect::Found> {
+    tauri::async_runtime::spawn_blocking(move || write_core::detect::detect(Path::new(&root))).await.unwrap_or_default()
 }

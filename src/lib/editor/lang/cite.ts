@@ -114,7 +114,7 @@ export const citationInline: InlineParser = {
   before: "Link",
 };
 
-const ATTRIBUTE = /\s*(?:#([^\s}]+)|\.[^\s}]+|[\w:-]+=(?:"[^"]*"|'[^']*'|[^\s}"']*))/y;
+const ATTRIBUTE = /\s*(?:#([^\s}]+)|\.[^\s}]+|-(?=\s|$)|[\w:-]+=(?:"[^"]*"|'[^']*'|[^\s}"']*))/y;
 
 /** The attributes `{#fig:x .class key=value}` at the start of `text` (which begins at `at`), with a label in them
  *  unless `bare` (right after a figure or a span: `![a](b){width=50%}`, `[text]{.small}`); the node, or null. */
@@ -135,13 +135,20 @@ export function attributes(text: string, at: number, elt: Elt, bare = false): El
   return elt("Attributes", at, at + close + 1, labels);
 }
 
-/** `{#fig:x}` after a figure, an equation, a heading; any attributes right after a figure or a span (`)` or `]`). */
+/** `{#fig:x}` after a figure, an equation, a heading; any attributes right after a figure or a span (`)` or `]`), or
+ *  at the end of a line after a space (a heading's `{.unnumbered}`, `{-}`). */
 export const attributesInline: InlineParser = {
   name: "Attributes",
   parse(cx, next, pos) {
     if (next !== 123) return -1;
-    const bare = pos > cx.offset && /[)\]]/.test(cx.slice(pos - 1, pos));
-    const el = attributes(cx.slice(pos, Math.min(cx.end, pos + 300)), pos, (t, f, to, c) => cx.elt(t, f, to, c), bare);
+    const text = cx.slice(pos, Math.min(cx.end, pos + 300));
+    const close = text.indexOf("}");
+    // not a pandoc div's fence (`::: {.notes}`, divs.ts draws those)
+    const before = cx.slice(cx.offset, pos);
+    const fence = /^\s*:{3,}/.test(before.slice(before.lastIndexOf("\n") + 1));
+    const atEnd = close > 0 && !fence && !text.slice(close + 1).split("\n")[0].trim() && pos > cx.offset && /\s/.test(cx.slice(pos - 1, pos));
+    const bare = atEnd || (pos > cx.offset && /[)\]]/.test(cx.slice(pos - 1, pos)));
+    const el = attributes(text, pos, (t, f, to, c) => cx.elt(t, f, to, c), bare);
     return el ? cx.addElement(el) : -1;
   },
 };

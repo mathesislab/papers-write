@@ -39,6 +39,7 @@ import { sections } from "./sections";
 import { DEFAULTS, latex, typed, type Rule } from "./symbols";
 import type { Completion, Diagnostics, EditorFont, HoverSources, Indent, Spelling } from "./types";
 import { fileChange } from "./review/held.ts";
+import { startAfterFrontMatter } from "./slides.ts";
 
 const style = HighlightStyle.define([
   { tag: tags.heading, fontWeight: "650", color: "var(--md-heading)" },
@@ -550,16 +551,18 @@ export function makeEditor(parent: HTMLElement, text: string, changed: (text: st
         ...(options.extensions ?? []),
       ],
   };
+  // the cursor after the front matter, if the text has one: on it, Live Preview would show it as typed at once
+  const start = startAfterFrontMatter(text);
   // the history kept for this text, when there is one: undo goes back through what was done before
   let state: EditorState | null = null;
   if (options.history) {
     try {
-      state = EditorState.fromJSON({ doc: text, selection: { ranges: [{ anchor: 0, head: 0 }], main: 0 }, history: options.history }, config, { history: historyField });
+      state = EditorState.fromJSON({ doc: text, selection: { ranges: [{ anchor: start, head: start }], main: 0 }, history: options.history }, config, { history: historyField });
     } catch {
       state = null;
     }
   }
-  return new EditorView({ parent, state: state ?? EditorState.create({ doc: text, ...config }) });
+  return new EditorView({ parent, state: state ?? EditorState.create({ doc: text, selection: { anchor: start }, ...config }) });
 }
 
 /** The editor's undo history, as JSON (kept by the app between the page's loads). */

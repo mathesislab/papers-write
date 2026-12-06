@@ -39,7 +39,7 @@
   // --level-ok, --level-soon, --level-near, --level-due (the level bar; else papers-review's --due-far, --due-near,
   // --due-close, --due-due). Its own: --project-bar-width (92px) and --tile-detail-size (the detail's font, 13px).
 
-  import { label } from "./bar";
+  import { fullLabel, label } from "./bar";
   import { cssOf } from "./colour";
 
   let {
@@ -49,6 +49,7 @@
     onadd,
     onmove,
     addTitle = "Open Project…",
+    names = false,
   }: {
     items: Tile[];
     onswitch: (id: string) => void;
@@ -58,6 +59,8 @@
     onmove?: (id: string, to: number) => void;
     /** the tooltip of the + tile */
     addTitle?: string;
+    /** the tiles say the projects' whole names (`fullLabel`), not their initials */
+    names?: boolean;
   } = $props();
 
   /** room for the level bar in every tile, so their labels line up */
@@ -126,7 +129,7 @@
 
 <aside class="projects" aria-label="Projects" bind:this={column}>
   {#each items as item, i (item.id)}
-    {@const name = label(item.name, item.short)}
+    {@const name = names ? fullLabel(item.name, item.short) : label(item.name, item.short)}
     <button
       class="tile"
       class:current={item.current}
@@ -155,7 +158,7 @@
         {#if item.loose}
           <svg class="loose" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M3 8l2-4h14l2 4M3 8h18v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1zM9.5 12h5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" /></svg>
         {:else}
-          <span class="name" style:font-size="{name.size}px">{#each name.lines as line}<span>{line}</span>{/each}</span>
+          <span class="name" class:full={names && !item.short} style:font-size="{name.size}px">{#each name.lines as line}<span>{line}</span>{/each}</span>
         {/if}
         {#if item.detail}<span class="detail">{#each item.detail.split("\n") as line}<span>{line}</span>{/each}</span>{/if}
       </span>
@@ -258,6 +261,12 @@
   .name span,
   .detail span {
     display: block;
+  }
+  /* a whole name: as written, not in capitals, a little tighter */
+  .name.full {
+    font-weight: 600;
+    line-height: 1.15;
+    letter-spacing: -0.01em;
   }
   /* the detail: dark, small as it is, on the light colours of the tiles */
   .detail {

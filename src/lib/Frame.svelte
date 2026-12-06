@@ -324,6 +324,7 @@
     loose={projects.current?.root === ""}
     onclose={hideSidebar}
     colour={projects.current?.root ? cssOf(projects.current.colour) : null}
+    name={projects.current?.root ? projects.current.name : null}
   />
 {/snippet}
 {#snippet folder()}{#if sideRoot}{@render files(sideRoot)}{/if}{/snippet}

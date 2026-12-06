@@ -48,11 +48,14 @@
     onunlink,
     ontrash,
     colour = null,
+    name = null,
   }: {
     /** the path of the project folder */
     root: string;
     /** the project's colour (CSS), that of the head of the tree; none: the accent */
     colour?: string | null;
+    /** the project's name, in the head that switches projects (`onhead`); none: the folder's */
+    name?: string | null;
     files: Node[];
     linked?: Node[];
     /** the file in front */
@@ -459,11 +462,11 @@
 <div class="tree" bind:this={element} tabindex="-1" onkeydown={keys} role="tree">
   <!-- the project's folder: the head of its tree, in the project's colour, a line under it -->
   {#if onhead}
-    <!-- the head: the project's folder, and its name, which lists the projects to switch to -->
+    <!-- the head: the project, a square of its colour and its name, which lists the projects to switch to -->
     <div class="root head" style:--head={colour ?? "var(--accent)"} oncontextmenu={folderMenu} role="presentation">
-      {@render folderIcon()}
+      <span class="square" aria-hidden="true"></span>
       <button class="switch" title="Switch project ({root})" onclick={(e) => onhead(e.currentTarget.parentElement as HTMLElement)}>
-        <span class="name">{folder}</span>
+        <span class="name">{name?.trim() || folder}</span>
         <svg class="more" viewBox="0 0 12 12" width="10" height="10" aria-hidden="true">
           <path d="M2.75 4.5 6 7.75 9.25 4.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
         </svg>
@@ -540,6 +543,15 @@
   .head .switch {
     flex: 1;
     min-width: 0;
+  }
+  /* the project's colour, as in the list of projects to switch to */
+  .square {
+    flex: none;
+    width: 10px;
+    height: 10px;
+    margin: 0 2px;
+    border-radius: 3px;
+    background: var(--head);
   }
   .root.head .name {
     flex: 0 1 auto;

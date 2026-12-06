@@ -33,6 +33,7 @@
     loose = false,
     onclose,
     colour = null,
+    name = null,
   }: {
     /** the folder shown: the project's, or the document's */
     root: string;
@@ -56,6 +57,8 @@
     onclose: () => void;
     /** the project's colour (CSS), that of the head of its files */
     colour?: string | null;
+    /** the project's name, in the head of its files; none: its folder's */
+    name?: string | null;
   } = $props();
 
   type Found = { what: string; value: string; source: string };
@@ -237,6 +240,7 @@
     <FileTree
       {root}
       {colour}
+      {name}
       opensOutside={(node) => !opensInTab(node.kind)}
       {files}
       {front}

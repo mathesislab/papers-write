@@ -93,7 +93,7 @@ impl Host for Write {
         let s = crate::settings::get();
         Some(papers_tabs::Unloading {
             idle: (s.unload_after > 0).then(|| std::time::Duration::from_secs(u64::from(s.unload_after) * 60)),
-            most: s.loaded_tabs.max(1) as usize,
+            most: if s.loaded_tabs == 0 { usize::MAX } else { s.loaded_tabs as usize },
             memory: (s.tabs_memory > 0).then(|| u64::from(s.tabs_memory) << 30),
         })
     }

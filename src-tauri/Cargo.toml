@@ -49,3 +49,6 @@ gtk = "0.18"
 # commands started by the app stopped when it ends, however it ends (group.rs)
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+tauri-plugin-single-instance = "2"

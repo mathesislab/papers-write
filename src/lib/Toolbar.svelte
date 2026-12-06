@@ -1,10 +1,10 @@
 <script lang="ts">
   // The toolbar above a text, under the tabs: the formats (bold, italic, code, a link; a heading, bullets, numbers, a
   // quotation: Markdown, or LaTeX in a .tex file; none in plain text), those that do not fit in a narrow window in a
-  // menu of their own (⋯); a comment on the selection; Find (pressed while the find bar is open, Find or Find and
+  // menu of their own (⋯); Find (pressed while the find bar is open, Find or Find and
   // Replace, and a click closes it); then Live Preview (M↓, a Markdown text) and Aa, a panel of how the text is shown:
   // the zoom of the whole window, light, dark or as the system is, the width of its column, and Read Aloud; at the
-  // right the review panel, shown or hidden, with the number of open suggestions and comments, and the mode, Editing
+  // right the review: a comment on the selection, the review panel, shown or hidden, with the number of open suggestions and comments, and the mode, Editing
   // or Suggesting (ModeControl). Each button says its key, where it has one (the menus give them).
 
   import { keys, TEXT_WIDTH, type FindBar, type Format, type ReviewMode, type ReviewView } from "papers-write/editor";
@@ -240,17 +240,6 @@
     </div>
     <span class="rule"></span>
   {/if}
-  {#if review}
-  <div class="group">
-    <button
-      onclick={oncomment}
-      disabled={!reviewing}
-      title={reviewing ? keys("Add Comment on the selection (⌥⌘M)") : "Save the document to comment on it"}
-      aria-label="Add Comment">{@render icon("comment")}</button
-    >
-  </div>
-  <span class="rule"></span>
-  {/if}
   <button
     class:on={findbar !== null}
     onclick={() => onfind(findbar !== null ? "close" : "find")}
@@ -312,6 +301,12 @@
   <!-- at the right, together on a line of their own in a narrow window -->
   {#if review}
   <div class="end">
+    <button
+      onclick={oncomment}
+      disabled={!reviewing}
+      title={reviewing ? keys("Add Comment on the selection (⌥⌘M)") : "Save the document to comment on it"}
+      aria-label="Add Comment">{@render icon("comment")}</button
+    >
     <button
       class="panel"
       class:on={panel}

@@ -257,7 +257,7 @@
     onswitch={switchProject}
     onmenu={tileMenu}
     onmove={(root, to) => void invoke("move_in_bar", { root, to }).then(loadBar).catch((e) => onproblem(String(e)))}
-    onadd={() => invoke("choose_project")} addTitle={keys("Open Project… (⇧⌘O)")} />
+    onadd={() => invoke("choose_project")} addTitle={keys("Open Project… (⇧⌘O)")} names />
 {/snippet}
 {#snippet pin()}
   <!-- the bar pinned (always shown: filled) or sliding in on hover (outlined); View ▸ Pin the Project Bar -->

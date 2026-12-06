@@ -493,9 +493,9 @@
         <label class="row">
           <span>
             <span class="label">Tabs kept loaded</span>
-            <span class="hint">At most, the most recently shown; the others are unloaded the same way</span>
+            <span class="hint">At most, the most recently shown (0: no limit); the others are unloaded the same way</span>
           </span>
-          <input class="text number" type="number" min="1" max="100" bind:value={settings.loaded_tabs} onchange={save} />
+          <input class="text number" type="number" min="0" max="1000" bind:value={settings.loaded_tabs} onchange={save} />
         </label>
         <label class="row">
           <span>

@@ -132,7 +132,8 @@ pub struct Settings {
     /// look for updates at start and twice a day; they are installed only when asked
     pub check_updates: bool,
     /// the tabs not shown for this long have their page unloaded (minutes; 0: never), and at most this many keep
-    /// theirs, the most recently shown (Settings ▸ Window): a tab comes back as it was when shown again
+    /// theirs, the most recently shown (0: no limit; Settings ▸ Window): a tab comes back as it was when shown again.
+    /// By default none is unloaded, as switching to an unloaded tab waits for its page
     pub unload_after: u32,
     pub loaded_tabs: u32,
     /// the most memory the app takes (GB; 0: no limit), its pages' processes with it: beyond, the least recently
@@ -141,7 +142,14 @@ pub struct Settings {
     /// the tabs of each window loaded at the start: the one in front, then the most recently shown (0: all); the
     /// others as they are shown
     pub tabs_at_start: u32,
+    /// which defaults of the tabs' unloading the file was written with: none (files of before 0.8.1), those of
+    /// 15 or 60 minutes and 10 or 20 tabs, replaced at the start by the current ones when left as they were
+    #[serde(default)]
+    pub tabs_defaults: u32,
 }
+
+/// The defaults of the tabs' unloading the settings are written with now (`Settings::tabs_defaults`).
+const TABS_DEFAULTS: u32 = 1;
 
 impl Default for Settings {
     fn default() -> Self {
@@ -175,10 +183,11 @@ impl Default for Settings {
             project_colour_bar: false,
             project_bar: ProjectBar::Shown,
             check_updates: true,
-            unload_after: 60,
-            loaded_tabs: 20,
+            unload_after: 0,
+            loaded_tabs: 0,
             tabs_memory: 5,
-            tabs_at_start: 1,
+            tabs_at_start: 0,
+            tabs_defaults: TABS_DEFAULTS,
         }
     }
 }
@@ -191,7 +200,27 @@ impl Settings {
             .ok()
             .and_then(|text| serde_json::from_str::<Settings>(&text).ok())
             .map(Settings::normalised)
+            .map(Settings::migrated)
             .unwrap_or_default()
+    }
+
+    /// The tabs' unloading of a file written with earlier defaults: when left at those (60 or 15 minutes, 20 or 10
+    /// tabs, 1 at the start), the current ones (nothing unloaded, all loaded at the start); a value changed by hand is
+    /// kept. Once: the file says which defaults it has.
+    fn migrated(mut self) -> Settings {
+        if self.tabs_defaults < TABS_DEFAULTS {
+            if matches!(self.unload_after, 60 | 15) {
+                self.unload_after = 0;
+            }
+            if matches!(self.loaded_tabs, 20 | 10) {
+                self.loaded_tabs = 0;
+            }
+            if self.tabs_at_start == 1 {
+                self.tabs_at_start = 0;
+            }
+            self.tabs_defaults = TABS_DEFAULTS;
+        }
+        self
     }
 
     /// Written to `dir` atomically; what went wrong is told on stderr, as nothing depends on it.
@@ -577,8 +606,23 @@ mod tests {
         assert!((s.review_name.as_str(), s.review_email.as_str(), s.review_colour) == ("", "", None));
         assert!(s.preview_follows == PreviewFollows::Cursor && !s.project_windows && !s.project_colour_bar);
         assert!(["texmark", "quarto", "latexmk", "pandoc"].iter().all(|t| s.tool(t).is_none()));
+        assert!((s.unload_after, s.loaded_tabs, s.tabs_at_start) == (0, 0, 0));
         // a file with nothing in it is the defaults
-        assert_eq!(serde_json::from_str::<Settings>("{}").unwrap(), s);
+        assert_eq!(serde_json::from_str::<Settings>("{}").unwrap().migrated(), s);
+    }
+
+    #[test]
+    fn the_tabs_left_at_earlier_defaults_take_the_current_ones_once() {
+        let old: Settings = serde_json::from_str(r#"{"unload_after": 15, "loaded_tabs": 10, "tabs_at_start": 1}"#).unwrap();
+        let new = old.migrated();
+        assert!((new.unload_after, new.loaded_tabs, new.tabs_at_start, new.tabs_defaults) == (0, 0, 0, TABS_DEFAULTS));
+        // a value chosen by hand stays
+        let chosen: Settings = serde_json::from_str(r#"{"unload_after": 5, "loaded_tabs": 20, "tabs_at_start": 3}"#).unwrap();
+        let kept = chosen.migrated();
+        assert!((kept.unload_after, kept.loaded_tabs, kept.tabs_at_start) == (5, 0, 3));
+        // once: the earlier defaults chosen again later are left
+        let again: Settings = serde_json::from_str(r#"{"unload_after": 60, "tabs_defaults": 1}"#).unwrap();
+        assert_eq!(again.migrated().unload_after, 60);
     }
 
     #[test]
@@ -633,6 +677,7 @@ mod tests {
             loaded_tabs: 6,
             tabs_memory: 3,
             tabs_at_start: 3,
+            tabs_defaults: TABS_DEFAULTS,
         };
         settings.save(&dir);
         assert_eq!(Settings::load(&dir), settings);

@@ -48,7 +48,7 @@
     onheading: (heading: Heading) => void;
     /** what was done or went wrong, for the foot of the window */
     onsay: (what: string) => void;
-    /** the project's info (Project Settings…): the folder is a project's, its line of what was found shown, and a gear in the files' head */
+    /** the project's info (Project Settings…): the folder is a project's, its line of what was found shown (a click on it opens them) */
     oninfo?: () => void;
     /** the window's loose files (tabs of no project) shown: said at the top, the folder that of the file in front */
     loose?: boolean;
@@ -248,7 +248,6 @@
       ontrash={(node, now) => (now ? trash(node) : (trashing = node))}
       onhead={(head) => (switching = switching ? null : head)}
       onoutline={toOutline}
-      onsettings={oninfo}
     />
     {#if switching}<ProjectList anchor={switching} onclose={() => (switching = null)} />{/if}
   </div>

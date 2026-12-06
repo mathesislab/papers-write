@@ -1,10 +1,11 @@
 <script lang="ts">
   // The toolbar above a text, under the tabs: the formats (bold, italic, code, a link; a heading, bullets, numbers, a
-  // quotation: Markdown, or LaTeX in a .tex file; none in plain text), a comment on the selection, Find and Find and
-  // Replace (the one the bar shows is pressed, and a click on it closes the bar); in the middle how the text is shown:
-  // the zoom of the whole window (A− A+), Live Preview (M↓, a Markdown text), light or dark (a click switches to the other, a right-click offers Match System), the width of its column (a slider and Full Width, in a popover); at the right the
-  // review panel, shown or hidden, with the number of open suggestions and comments, and the
-  // mode, Editing or Suggesting (ModeControl). Each button says its key, where it has one (the menus give them).
+  // quotation: Markdown, or LaTeX in a .tex file; none in plain text), those that do not fit in a narrow window in a
+  // menu of their own (⋯); a comment on the selection; Find (pressed while the find bar is open, Find or Find and
+  // Replace, and a click closes it); then Live Preview (M↓, a Markdown text) and Aa, a panel of how the text is shown:
+  // the zoom of the whole window, light, dark or as the system is, the width of its column, and Read Aloud; at the
+  // right the review panel, shown or hidden, with the number of open suggestions and comments, and the mode, Editing
+  // or Suggesting (ModeControl). Each button says its key, where it has one (the menus give them).
 
   import { keys, TEXT_WIDTH, type FindBar, type Format, type ReviewMode, type ReviewView } from "papers-write/editor";
   import { popupReleased } from "papers-write/project";
@@ -85,7 +86,6 @@
   } = $props();
 
   const tex = $derived(kind === "latex");
-  /** the appearance a click on its button goes to, and what the button says */
   /** the system's own appearance, as it is now: what "Match System" shows */
   const darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
   let systemDark = $state(darkQuery.matches);
@@ -96,36 +96,30 @@
   });
   /** what is shown: light or dark, the system's when it is matched */
   const shown = $derived<"light" | "dark">(appearance === "system" ? (systemDark ? "dark" : "light") : appearance);
-  const other = $derived(shown === "dark" ? "light" : "dark");
   const NAMES = { light: "Light", dark: "Dark" };
 
-  /** A right-click on the appearance button: Match System, Light or Dark, the one set ticked. */
-  async function appearanceMenu(e: MouseEvent) {
-    e.preventDefault();
-    const anchor = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    const choices: [Appearance, string][] = [
-      ["system", "Match System"],
-      ["light", "Light"],
-      ["dark", "Dark"],
-    ];
-    const items = await Promise.all(
-      choices.map(([a, text]) => CheckMenuItem.new({ text, checked: appearance === a, action: () => onappearance(a) })),
-    );
-    await popupReleased(await Menu.new({ items }), new LogicalPosition(anchor.left, anchor.bottom + 2));
-  }
-  /** the popover of the column's width is open; the width last set, kept while the text is full width */
-  let sizing = $state(false);
+  /** the popover open: Aa (how the text is shown), or ⋯ (the formats that do not fit); the width last set, kept
+   *  while the text is full width */
+  let popover = $state<"look" | "more" | null>(null);
   let lastWidth = $state(46);
-  let sizer = $state<HTMLElement>();
-  // the popover closes on a press anywhere outside it (or on its button, which toggles it)
+  let lookBox = $state<HTMLElement>();
+  let moreBox = $state<HTMLElement>();
+  // a popover closes on a press anywhere outside it and its button (its button toggles it), and on Esc
   $effect(() => {
-    if (!sizing) return;
+    if (!popover) return;
+    const box = popover === "look" ? lookBox : moreBox;
     const away = (e: PointerEvent) => {
-      if (!sizer?.contains(e.target as Node)) sizing = false;
+      if (!box?.contains(e.target as Node)) popover = null;
     };
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && (popover = null);
     window.addEventListener("pointerdown", away, true);
-    return () => window.removeEventListener("pointerdown", away, true);
+    window.addEventListener("keydown", esc, true);
+    return () => {
+      window.removeEventListener("pointerdown", away, true);
+      window.removeEventListener("keydown", esc, true);
+    };
   });
+  const toggle = (which: "look" | "more") => (popover = popover === which ? null : which);
   $effect(() => {
     if (width !== null) lastWidth = width;
   });
@@ -141,10 +135,17 @@
     ["numbered", keys(tex ? "Numbered List: enumerate (⇧⌘7)" : "Numbered List (⇧⌘7)")],
     ["quote", keys(tex ? "Quote: the quote environment (⇧⌘9)" : "Quote (⇧⌘9)")],
   ]);
-  const FIND: ["find" | "replace", string, string][] = [
-    ["find", "Find", keys("⌘F")],
-    ["replace", "Find and Replace", keys("⌥⌘F")],
-  ];
+  /** the formats' names in the ⋯ menu */
+  const NAMED: Record<Format, string> = {
+    bold: "Bold",
+    italic: "Italic",
+    code: "Code",
+    link: "Link",
+    heading: "Heading",
+    bullet: "Bulleted List",
+    numbered: "Numbered List",
+    quote: "Quote",
+  } as Record<Format, string>;
 </script>
 
 {#snippet icon(what: Format | "comment" | "find" | "replace" | "panel" | "width" | "light" | "dark")}
@@ -206,16 +207,36 @@
   onmousedown={(e) => !(e.target as HTMLElement).closest(".popover") && e.preventDefault()}
 >
   {#if kind !== "text"}
+    <!-- bold and italic always; code and link, then the blocks, go to ⋯ as the bar narrows -->
     <div class="group">
       {#each INLINE as [what, title] (what)}
-        <button onclick={() => onformat(what)} {title} aria-label={title}>{@render icon(what)}</button>
+        <button class:late={what === "code" || what === "link"} onclick={() => onformat(what)} {title} aria-label={title}>{@render icon(what)}</button>
       {/each}
     </div>
-    <span class="rule"></span>
-    <div class="group">
+    <span class="rule blocks"></span>
+    <div class="group blocks">
       {#each BLOCKS as [what, title] (what)}
         <button onclick={() => onformat(what)} {title} aria-label={title}>{@render icon(what)}</button>
       {/each}
+    </div>
+    <div class="pop more" bind:this={moreBox}>
+      <button class:on={popover === "more"} onclick={() => toggle("more")} title="More Formats" aria-label="More Formats" aria-expanded={popover === "more"}>
+        <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><circle cx="3.5" cy="8" r="1.2" fill="currentColor" /><circle cx="8" cy="8" r="1.2" fill="currentColor" /><circle cx="12.5" cy="8" r="1.2" fill="currentColor" /></svg>
+      </button>
+      {#if popover === "more"}
+        <div class="popover menu" role="menu">
+          {#each [...INLINE, ...BLOCKS] as [what, title] (what)}
+            <button
+              class="item"
+              class:late={what === "code" || what === "link"}
+              class:block={BLOCKS.some(([b]) => b === what)}
+              class:early={what === "bold" || what === "italic"}
+              onclick={() => ((popover = null), onformat(what))}
+              {title}>{@render icon(what)}<span>{NAMED[what]}</span></button
+            >
+          {/each}
+        </div>
+      {/if}
     </div>
     <span class="rule"></span>
   {/if}
@@ -230,21 +251,15 @@
   </div>
   <span class="rule"></span>
   {/if}
-  <div class="group">
-    {#each FIND as [what, name, key] (what)}
-      <button
-        class:on={findbar === what}
-        onclick={() => onfind(findbar === what ? "close" : what)}
-        title={findbar === what ? `Close ${name} (Esc)` : `${name} (${key})`}
-        aria-label={name}
-        aria-pressed={findbar === what}>{@render icon(what)}</button
-      >
-    {/each}
-  </div>
-  <!-- in the middle, how the text is shown -->
+  <button
+    class:on={findbar !== null}
+    onclick={() => onfind(findbar !== null ? "close" : "find")}
+    title={findbar !== null ? "Close the find bar (Esc)" : keys("Find (⌘F); Find and Replace (⌥⌘F)")}
+    aria-label="Find"
+    aria-pressed={findbar !== null}>{@render icon("find")}</button
+  >
+  <!-- in the middle, how the text is shown: Live Preview, and the rest in Aa's panel -->
   <div class="middle">
-    <button class="size" onclick={() => onsize(-1)} title={keys("Zoom Out: the whole window, text and all (⌘−)")} aria-label="Zoom Out">A<sup>−</sup></button>
-    <button class="size" onclick={() => onsize(1)} title={keys("Zoom In: the whole window, text and all (⌘=)")} aria-label="Zoom In">A<sup>+</sup></button>
     {#if live !== undefined}
       <button
         class:on={live}
@@ -259,42 +274,37 @@
         </svg>
       </button>
     {/if}
-    <button
-      class="appearance"
-      onclick={() => onappearance(other)}
-      oncontextmenu={appearanceMenu}
-      title="{NAMES[shown]}{appearance === 'system' ? ' (matching the system)' : ''}. Click: {NAMES[other]}. Right-click: Match System, Light or Dark"
-      aria-label="Appearance: {NAMES[shown]}; switch to {NAMES[other]}">{@render icon(shown)}</button
-    >
-    {#if speak}<span class="speak"><ReadAloudButton text={speak} /></span>{/if}
-    <div class="sizing" bind:this={sizer}>
-      <button
-        class:on={sizing}
-        onclick={() => (sizing = !sizing)}
-        title="Text Width"
-        aria-label="Text Width"
-        aria-expanded={sizing}>{@render icon("width")}</button
-      >
-      {#if sizing}
-        <!-- svelte-ignore a11y_no_static_element_interactions -->
-        <div class="popover" onkeydown={(e) => e.key === "Escape" && (sizing = false)}>
-          <label>
+    <div class="pop" bind:this={lookBox}>
+      <button class="look" class:on={popover === "look"} onclick={() => toggle("look")} title="How the text is shown: zoom, light or dark, width, Read Aloud" aria-label="Appearance" aria-expanded={popover === "look"}>Aa</button>
+      {#if popover === "look"}
+        <div class="popover look-panel">
+          <div class="line">
+            <span>Zoom</span>
+            <span class="buttons">
+              <button class="size" onclick={() => onsize(-1)} title={keys("Zoom Out: the whole window, text and all (⌘−)")} aria-label="Zoom Out">A<sup>−</sup></button>
+              <button class="size" onclick={() => onsize(1)} title={keys("Zoom In: the whole window, text and all (⌘=)")} aria-label="Zoom In">A<sup>+</sup></button>
+            </span>
+          </div>
+          <div class="line">
+            <span>Appearance</span>
+            <span class="buttons segmented">
+              {#each [["light", "Light"], ["dark", "Dark"], ["system", "System"]] as [a, name] (a)}
+                <button class:on={appearance === a} onclick={() => onappearance(a as Appearance)} title={a === "system" ? `Match the system (now ${NAMES[shown]})` : name}
+                  >{#if a !== "system"}{@render icon(a as "light" | "dark")}{/if}{name}</button
+                >
+              {/each}
+            </span>
+          </div>
+          <label class="line">
             <span>Width</span>
-            <input
-              type="range"
-              min={TEXT_WIDTH.least}
-              max={TEXT_WIDTH.most}
-              step="1"
-              value={width ?? lastWidth}
-              disabled={width === null}
-              oninput={(e) => onwidth(Number(e.currentTarget.value))}
-            />
+            <input type="range" min={TEXT_WIDTH.least} max={TEXT_WIDTH.most} step="1" value={width ?? lastWidth} disabled={width === null} oninput={(e) => onwidth(Number(e.currentTarget.value))} />
             <span class="value">{width === null ? "—" : `${width} em`}</span>
           </label>
-          <label>
-            <input type="checkbox" checked={width === null} onchange={(e) => onwidth(e.currentTarget.checked ? null : lastWidth)} />
-            <span>Full width</span>
+          <label class="line">
+            <span></span>
+            <span class="check"><input type="checkbox" checked={width === null} onchange={(e) => onwidth(e.currentTarget.checked ? null : lastWidth)} />Full width</span>
           </label>
+          {#if speak}<div class="line"><span>Read Aloud</span><span class="buttons"><ReadAloudButton text={speak} /></span></div>{/if}
         </div>
       {/if}
     </div>
@@ -352,25 +362,80 @@
     align-items: center;
     gap: 1px;
   }
-  /* a narrow bar: what the menus also have hidden first (Read Aloud, then the zoom, then light or dark), before the
-     bar goes on a second line */
-  .speak {
-    display: contents;
+  /* a narrow bar: the blocks, then code and link, go to ⋯ (shown only then), before the bar goes on a second line */
+  .more,
+  .menu .block,
+  .menu .late,
+  .menu .early {
+    display: none;
   }
-  @container (max-width: 760px) {
-    .speak {
+  @container (max-width: 640px) {
+    .blocks {
       display: none;
     }
-  }
-  @container (max-width: 700px) {
-    .size {
-      display: none;
+    .more {
+      display: block;
+    }
+    .menu .block {
+      display: flex;
     }
   }
-  @container (max-width: 650px) {
-    .appearance {
+  @container (max-width: 520px) {
+    .late {
       display: none;
     }
+    .menu .late {
+      display: flex;
+    }
+  }
+  .pop {
+    position: relative;
+  }
+  .look {
+    font-weight: 600;
+    font-size: 12.5px;
+    letter-spacing: -0.02em;
+  }
+  .menu {
+    left: 0;
+    transform: none;
+    gap: 1px;
+    padding: 4px;
+  }
+  .menu .item {
+    justify-content: flex-start;
+    gap: 8px;
+    width: 100%;
+    padding: 0 8px;
+    color: var(--fg);
+  }
+  .look-panel {
+    left: auto;
+    right: 0;
+    transform: none;
+    min-width: 260px;
+  }
+  .line {
+    display: grid;
+    grid-template-columns: 82px 1fr auto;
+    align-items: center;
+    gap: 8px;
+  }
+  .line > span:first-child {
+    color: var(--muted);
+  }
+  .buttons {
+    display: flex;
+    gap: 2px;
+  }
+  .segmented button {
+    padding: 0 7px;
+    color: var(--fg);
+  }
+  .check {
+    display: flex;
+    align-items: center;
+    gap: 6px;
   }
   .size {
     font-weight: 600;
@@ -379,9 +444,6 @@
   .size sup {
     font-size: 9px;
     margin-left: 1px;
-  }
-  .sizing {
-    position: relative;
   }
   .popover {
     position: absolute;
@@ -406,7 +468,7 @@
     color: var(--fg);
   }
   .popover input[type="range"] {
-    width: 140px;
+    width: 110px;
   }
   .popover .value {
     min-width: 44px;

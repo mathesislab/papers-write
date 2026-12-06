@@ -364,7 +364,7 @@
   .menu .early {
     display: none;
   }
-  @container (max-width: 640px) {
+  @container (max-width: 740px) {
     .blocks {
       display: none;
     }
@@ -375,7 +375,7 @@
       display: flex;
     }
   }
-  @container (max-width: 520px) {
+  @container (max-width: 610px) {
     .late {
       display: none;
     }
@@ -391,7 +391,8 @@
     font-size: 12.5px;
     letter-spacing: -0.02em;
   }
-  .menu {
+  /* placed from their button's left (⋯) or right (Aa) edge: .popover's centring, later, is not theirs */
+  .popover.menu {
     left: 0;
     transform: none;
     gap: 1px;
@@ -404,7 +405,7 @@
     padding: 0 8px;
     color: var(--fg);
   }
-  .look-panel {
+  .popover.look-panel {
     left: auto;
     right: 0;
     transform: none;

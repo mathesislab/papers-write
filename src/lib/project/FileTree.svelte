@@ -39,6 +39,7 @@
     opensOutside,
     onhead,
     onoutline,
+    onsettings,
     extra,
     onopen,
     onnew,
@@ -67,6 +68,8 @@
     onhead?: (head: HTMLElement) => void;
     /** a file's outline asked for (its row's outline button: the Markdown and LaTeX files); none: no button */
     onoutline?: (node: Node) => void;
+    /** the project's settings asked for (a gear in place of the head's folder icon); none: the folder icon */
+    onsettings?: () => void;
     extra?: (node: Node) => Extra[];
     onopen: (node: Node) => void;
     /** a Markdown file of this name to make in a folder of the project */
@@ -459,13 +462,26 @@
 <div class="tree" bind:this={element} tabindex="-1" onkeydown={keys} role="tree">
   <!-- the project's folder: the head of its tree, in the project's colour, a line under it -->
   {#if onhead}
-    <button class="root head" style:--head={colour ?? "var(--accent)"} title="Switch project ({root})" oncontextmenu={folderMenu} onclick={(e) => onhead(e.currentTarget)}>
-      {@render folderIcon()}
-      <span class="name">{folder}</span>
-      <svg class="more" viewBox="0 0 12 12" width="10" height="10" aria-hidden="true">
-        <path d="M2.75 4.5 6 7.75 9.25 4.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
-      </svg>
-    </button>
+    <!-- the head: the project's settings (a gear in place of its folder icon), and its name, which lists the projects
+         to switch to -->
+    <div class="root head" style:--head={colour ?? "var(--accent)"} oncontextmenu={folderMenu} role="presentation">
+      {#if onsettings}
+        <button class="settings" onclick={onsettings} title="Project Settings…: its settings, and what was found in its folder" aria-label="Project Settings">
+          <svg class="glyph" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915" />
+            <circle cx="12" cy="12" r="3" />
+          </svg>
+        </button>
+      {:else}
+        {@render folderIcon()}
+      {/if}
+      <button class="switch" title="Switch project ({root})" onclick={(e) => onhead(e.currentTarget.parentElement as HTMLElement)}>
+        <span class="name">{folder}</span>
+        <svg class="more" viewBox="0 0 12 12" width="10" height="10" aria-hidden="true">
+          <path d="M2.75 4.5 6 7.75 9.25 4.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </button>
+    </div>
   {:else}
     <div class="root" style:--head={colour ?? "var(--accent)"} title={root} oncontextmenu={folderMenu} role="presentation">
       {@render folderIcon()}
@@ -512,17 +528,35 @@
   }
   /* the head as a button: the projects to switch to under it */
   .root.head {
-    width: 100%;
+    padding: 0 4px 0 2px;
+    gap: 2px;
+  }
+  .head button {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 26px;
+    padding: 0 6px;
     font: inherit;
     font-weight: 600;
     color: inherit;
     text-align: left;
+    background: none;
     border: none;
-    border-bottom: 2px solid var(--head);
+    border-radius: 5px;
     cursor: pointer;
   }
-  .root.head:hover {
-    background: color-mix(in srgb, var(--head) 32%, transparent);
+  /* drawn on the head's own colour, never see-through: the head is stuck over the files */
+  .head button:hover {
+    background: color-mix(in srgb, var(--head) 22%, color-mix(in srgb, var(--fg) 8%, transparent));
+  }
+  .head .settings {
+    flex: none;
+    padding: 0 5px;
+  }
+  .head .switch {
+    flex: 1;
+    min-width: 0;
   }
   .root.head .name {
     flex: 0 1 auto;
@@ -531,7 +565,7 @@
     flex: none;
     color: var(--muted);
   }
-  .root.head:hover .more {
+  .head .switch:hover .more {
     color: var(--fg);
   }
   .root .glyph {

@@ -48,7 +48,7 @@
     onheading: (heading: Heading) => void;
     /** what was done or went wrong, for the foot of the window */
     onsay: (what: string) => void;
-    /** the project's info (Project Settings…): the folder is a project's, its line of what was found and ⚙ shown */
+    /** the project's info (Project Settings…): the folder is a project's, its line of what was found shown, and a gear in the files' head */
     oninfo?: () => void;
     /** the window's loose files (tabs of no project) shown: said at the top, the folder that of the file in front */
     loose?: boolean;
@@ -215,7 +215,6 @@
     {#each TABS as [id, name] (id)}
       <button role="tab" aria-selected={tab === id} class:on={tab === id} onclick={() => (id === "search" ? find() : (tab = id))}>{name}</button>
     {/each}
-    {#if oninfo}<button class="close" onclick={oninfo} title="Project Settings…: its settings, and what was found in its folder" aria-label="Project Settings">⚙</button>{/if}
   </div>
   {#if loose && tab === "files"}
     <div class="found loose" title="Files from anywhere, of no project: a tab's pin puts one back in the project it was taken from"><svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M3 8l2-4h14l2 4M3 8h18v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1zM9.5 12h5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" /></svg><span>Loose Files: the folder of the file in front</span></div>
@@ -249,6 +248,7 @@
       ontrash={(node, now) => (now ? trash(node) : (trashing = node))}
       onhead={(head) => (switching = switching ? null : head)}
       onoutline={toOutline}
+      onsettings={oninfo}
     />
     {#if switching}<ProjectList anchor={switching} onclose={() => (switching = null)} />{/if}
   </div>
@@ -287,15 +287,6 @@
     gap: 2px;
     padding: 6px 6px 5px;
     border-bottom: 1px solid var(--line);
-  }
-  .tabs .close {
-    flex: none;
-    width: 22px;
-    font-size: 15px;
-    line-height: 1;
-  }
-  .tabs .close:hover {
-    color: var(--fg);
   }
   .tabs button {
     flex: 1;

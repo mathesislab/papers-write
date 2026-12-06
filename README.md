@@ -213,10 +213,11 @@ them) are proposed upstream; until they are released,
   journal to choose, and the headings of the sections), and Create writes
   `write.toml` (Cancel leaves nothing). A document in the folder of a project,
   or below it, belongs to it: its window shows the project bar at the left, a
-  tile per project in its colour with its short name (else its initials), the
-  main document's words and its open suggestions ("6.2k words", "3 open"),
-  the current one marked (and, if Settings ▸ Window says so, a thin bar in the
-  project's colour at the top). A click on a tile switches the window to that
+  tile per project in its colour with its name (its short name when set;
+  Settings ▸ Window ▸ Project tiles: Initials and word count gives the initials,
+  the main document's words and its open suggestions, "6.2k words", "3 open"),
+  the current one marked, and a strip in the project's colour down the window's
+  left edge (Settings ▸ Window, on by default), with the bar shown or not. A click on a tile switches the window to that
   project (its tabs as left, else its main document), or brings forward the
   window that shows it; on the current project's tile it shows or hides the
   sidebar; a right-click: Open Project Folder in Finder, Project Settings…,
@@ -452,9 +453,9 @@ them) are proposed upstream; until they are released,
   header of your review file (only the header is rewritten, when you change
   it), so that they see your suggestions in it. Build: the path of texmark, latexmk and
   pandoc (empty: found as usual, which the window shows as "Found: …"; a path
-  that is not a file is an error where the tool is used). Window: files open as
-  tabs (off: a window each, for the files opened from then on) and the thin
-  bar in the project's colour at the top.
+  that is not a file is an error where the tool is used). Window: the projects in
+  one window or each in its own, the project's colour down the window's left
+  edge, what the project bar's tiles say.
 
 ## Install and updates
 

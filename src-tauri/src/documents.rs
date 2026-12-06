@@ -481,6 +481,9 @@ pub fn closing(window: &Window, api: &CloseRequestApi) {
         if is_last(&app, window.label()) {
             api.prevent_close();
             quit_on_last(&app);
+        } else if !cfg!(target_os = "macos") {
+            api.prevent_close();
+            close_unless_quitting(&app, window.label());
         }
         return;
     }
@@ -506,6 +509,47 @@ pub fn closing(window: &Window, api: &CloseRequestApi) {
 fn is_last(app: &AppHandle, window: &str) -> bool {
     eprintln!("[papers-write] window {window} closing; windows: {:?}", crate::tabs::windows(app));
     !cfg!(target_os = "macos") && crate::tabs::windows(app) == [window]
+}
+
+/// The windows asked to close a moment ago, not closed yet (`close_unless_quitting`).
+static CLOSING: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+/// How long a window asked to close waits for the others to be asked too, in ms.
+const QUIT_WINDOW_MS: u64 = 400;
+
+/// A window asked to close, outside macOS, with others open: closed (its projects with it) a moment later, unless every
+/// window has been asked meanwhile. The dock's Quit (GNOME's, KDE's) asks each window to close in turn rather than
+/// the app to quit: then the app quits, all its windows saved as open, as File ▸ Quit does.
+fn close_unless_quitting(app: &AppHandle, window: &str) {
+    let all = {
+        let mut closing = CLOSING.lock().unwrap();
+        if !closing.iter().any(|w| w == window) {
+            closing.push(window.to_string());
+        }
+        crate::tabs::windows(app).iter().all(|w| closing.contains(w))
+    };
+    if all {
+        CLOSING.lock().unwrap().clear();
+        quit_on_last(app);
+        return;
+    }
+    let (app, window) = (app.clone(), window.to_string());
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(QUIT_WINDOW_MS));
+        let handle = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            let asked = {
+                let mut closing = CLOSING.lock().unwrap();
+                let at = closing.iter().position(|w| *w == window);
+                at.map(|i| closing.remove(i)).is_some()
+            };
+            if asked
+                && !crate::tabs::is_quitting(&handle)
+                && let Some(window) = handle.get_window(&window)
+            {
+                let _ = window.destroy();
+            }
+        });
+    });
 }
 
 /// The last window closed, outside macOS: the app quits, its windows saved as open (untitled text was asked about).

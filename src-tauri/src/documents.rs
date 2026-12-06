@@ -262,6 +262,23 @@ pub fn opened(app: &AppHandle, paths: Vec<PathBuf>) {
     open_files(app, &paths);
 }
 
+/// The app launched again while it runs (outside macOS, which hands the files to the app that runs: Open With, a
+/// double click, `papers-write paper.md` in a terminal): the files of that command, relative to its folder, opened
+/// here; none, the window in front brought forward. The other launch then ends (tauri-plugin-single-instance).
+#[cfg(not(target_os = "macos"))]
+pub fn launched_again(app: &AppHandle, args: Vec<String>, cwd: String) {
+    let paths: Vec<PathBuf> = args.iter().skip(1).filter_map(|a| std::fs::canonicalize(Path::new(&cwd).join(a)).ok()).collect();
+    eprintln!("[papers-write] launched again: {} file(s)", paths.len());
+    if !paths.is_empty() {
+        opened(app, paths);
+    } else if let Some(window) = crate::tabs::front_window(app).and_then(|w| app.get_window(&w)) {
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    } else if let Err(e) = make(app, None) {
+        eprintln!("{e}");
+    }
+}
+
 /// The app launched: the windows open as it last quit, the files handed over until now; with neither, a window of
 /// untitled text.
 pub fn ready(app: &AppHandle) {

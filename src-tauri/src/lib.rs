@@ -63,7 +63,12 @@ async fn install_update(app: AppHandle) -> Result<(), String> {
 
 pub fn run() {
     eprintln!("[papers-write {}] start", papers_tabs::stamp());
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // outside macOS, a file opened while the app runs goes to it, not to a second app of its own (first of the
+    // plugins, as it asks)
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(documents::launched_again));
+    builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         // PDFKit's view placed over the page in points: the pages' zoom (Settings: the windows' zoom, and the interface

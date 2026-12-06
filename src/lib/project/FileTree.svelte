@@ -35,6 +35,7 @@
     front = null,
     open = $bindable([]),
     badge,
+    opensOutside,
     extra,
     onopen,
     onnew,
@@ -56,6 +57,8 @@
     /** the folders open (none at first) */
     open?: string[];
     badge?: (node: Node) => Badge | null;
+    /** whether a file opens in another app (the default one), not in a tab: marked at the end of its row */
+    opensOutside?: (node: Node) => boolean;
     extra?: (node: Node) => Extra[];
     onopen: (node: Node) => void;
     /** a Markdown file of this name to make in a folder of the project */
@@ -352,6 +355,12 @@
         <span class="name">{node.name}</span>
         {#if from}<span class="from">{from}</span>{/if}
         {#if badge?.(node)}{@const mark = badge(node)!}<span class="badge" title={mark.title}>{mark.label}</span>{/if}
+        {#if opensOutside?.(node)}
+          <svg class="outside" viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-label="Opens in another app">
+            <title>Opens in another app</title>
+            <path d="M15 3h6v6" /> <path d="M10 14 21 3" /> <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+          </svg>
+        {/if}
       </button>
     {/if}
   {/each}
@@ -525,6 +534,16 @@
     font-size: 11px;
   }
   /* the app's pill on a file's row (papers-review: the review) */
+  /* a file that opens in another app: Lucide's external-link, small and muted, at the end of its row */
+  .outside {
+    flex: none;
+    margin-left: auto;
+    color: var(--muted);
+    opacity: 0.7;
+  }
+  .badge + .outside {
+    margin-left: 4px;
+  }
   .badge {
     flex: none;
     margin-left: auto;

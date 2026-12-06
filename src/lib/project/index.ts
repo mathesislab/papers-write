@@ -8,6 +8,7 @@ export { default as TabStrip, type TabItem } from "./TabStrip.svelte";
 export { default as Tabs } from "./Tabs.svelte";
 export { SHORT, initials, label } from "./bar";
 export { COLOURS, cssOf } from "./colour";
+export { opensInTab } from "./opening";
 export type { Colour, Kind, Node } from "./types";
 export { ProjectSidebar, type SidebarState } from "./sidebar.svelte";
 export { part, ready } from "./ready";

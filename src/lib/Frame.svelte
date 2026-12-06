@@ -79,7 +79,10 @@
   /** the folder opened as a project that has no write.toml yet, whose card asks what to write in one */
   let asking = $state<string | null>(null);
   /** the thin bar in the project's colour at the top (Settings ▸ Window) */
-  let colourBar = $state(false);
+  /** the project's colour down the window's left edge (Settings ▸ Window) */
+  let colourEdge = $state(true);
+  /** what the tiles say (Settings ▸ Window ▸ Project tiles) */
+  let tileNames = $state(true);
   /** the folder the sidebar shows: the project's, else the file's */
   // the loose files (current root ""): the folder of the file in front
   const sideRoot = $derived(projects.current?.root || (path ? path.slice(0, path.lastIndexOf("/")) : null));
@@ -105,7 +108,7 @@
     clearTimeout(slideTimer);
     slideTimer = setTimeout(() => (barOpen = false), 350);
   }
-  const barColour = $derived(projects.current && colourBar ? cssOf(projects.current.colour) : null);
+  const edgeColour = $derived(projects.current && colourEdge ? cssOf(projects.current.colour) : null);
   /** the bar read the first time */
   const barIn = part();
 
@@ -219,7 +222,12 @@
   });
 
   onMount(() => {
-    const stops = [side.start(), watchSettings((s) => ([colourBar, barMode] = [s.project_colour_bar, s.project_bar ?? "shown"]))];
+    const stops = [side.start(), watchSettings((s) => {
+        const names = s.project_tiles !== "initials";
+        // the tiles' detail is the app's: asked again
+        if (names !== tileNames) void loadBar();
+        [colourEdge, barMode, tileNames] = [s.project_colour_edge ?? true, s.project_bar ?? "shown", names];
+      })];
     askProject();
     window.addEventListener("focus", loadBar);
     // ⌃+ where + is a key of its own (Italian, German): the menu's Zoom In is ⌃= (⌃⇧0 there), so said here; where
@@ -257,7 +265,7 @@
     onswitch={switchProject}
     onmenu={tileMenu}
     onmove={(root, to) => void invoke("move_in_bar", { root, to }).then(loadBar).catch((e) => onproblem(String(e)))}
-    onadd={() => invoke("choose_project")} addTitle={keys("Open Project… (⇧⌘O)")} names />
+    onadd={() => invoke("choose_project")} addTitle={keys("Open Project… (⇧⌘O)")} names={tileNames} />
 {/snippet}
 {#snippet pin()}
   <!-- the bar pinned (always shown: filled) or sliding in on hover (outlined); View ▸ Pin the Project Bar -->
@@ -267,16 +275,23 @@
     </svg>
   </button>
 {/snippet}
+{#snippet edge()}
+  <!-- the project's colour down the window's left edge, whatever the bar does (Settings ▸ Window) -->
+  {#if edgeColour}<div class="edge" data-zen="hide" style:--strip={edgeColour}></div>{/if}
+{/snippet}
 {#snippet tiles()}
-  {#if projects.current && projects.tiles.length}
+  {#if !(projects.current && projects.tiles.length) || barMode === "hidden"}
+    {@render edge()}
+  {:else}
     {#if barMode === "shown"}
+      {@render edge()}
       <div class="pinned" data-zen="hide">{@render projectBar()}{@render pin()}</div>
     {:else if barMode === "hover"}
       <!-- a strip at the left edge in the project's colour; the bar slides in over the page while the pointer is on
            it (as the Ubuntu dock), and away when it leaves or a project is chosen. PDFKit's view, above the page,
            makes way for it (`over`) -->
       <!-- svelte-ignore a11y_no_static_element_interactions -->
-      <div class="hover-bar" data-zen="hide" class:open={barOpen} bind:this={hoverBar} style:--strip={cssOf(projects.current.colour) ?? "var(--line)"} onmouseenter={barNear} onmouseleave={barAway}>
+      <div class="hover-bar" data-zen="hide" class:open={barOpen} bind:this={hoverBar} style:--strip={edgeColour ?? "var(--line)"} onmouseenter={barNear} onmouseleave={barAway}>
         <!-- svelte-ignore a11y_click_events_have_key_events -->
         <div class="strip" onclick={() => (barOpen = true)} title="Projects"></div>
         <div class="slide" bind:this={slide}><div class="pinned">{@render projectBar()}{@render pin()}</div></div>
@@ -304,7 +319,7 @@
 {#snippet folder()}{#if sideRoot}{@render files(sideRoot)}{/if}{/snippet}
 
 <div class="write">
-  <ProjectFrame {side} colour={barColour} {offset} {top} bar={tiles} sidebar={sideRoot ? folder : undefined}>
+  <ProjectFrame {side} {offset} {top} bar={tiles} sidebar={sideRoot ? folder : undefined}>
     {@render children()}
   </ProjectFrame>
 </div>
@@ -348,6 +363,12 @@
     width: 5px;
     height: 100%;
     z-index: 40;
+  }
+  .edge {
+    flex: none;
+    width: 5px;
+    height: 100%;
+    background: color-mix(in srgb, var(--strip) 55%, transparent);
   }
   .strip {
     position: absolute;

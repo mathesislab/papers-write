@@ -179,7 +179,8 @@ fn tile(root: &Path, current: bool) -> Tile {
             short: project.manifest.short.clone(),
             colour: colour_of(&project),
             current,
-            detail: detail(&project),
+            // the word count and open suggestions with the initials only (Settings ▸ Window ▸ Project tiles)
+            detail: (crate::settings::get().project_tiles == crate::settings::ProjectTiles::Initials).then(|| detail(&project)).flatten(),
             missing: false,
             loose: false,
         },

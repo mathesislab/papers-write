@@ -44,7 +44,7 @@ export type Settings = {
   zoom: number;
   /** the interface as large as the text asks (settings.rs `scale`) */
   interface_follows_text: boolean;
-  project_colour_bar: boolean;
+  project_colour_edge: boolean;
   /** tabs not shown for this long have their page unloaded (minutes; 0: never); at most this many keep theirs */
   unload_after: number;
   loaded_tabs: number;
@@ -52,6 +52,8 @@ export type Settings = {
   tabs_at_start: number;
   /** the project bar: always shown, shown on hover at the window's left edge, or hidden */
   project_bar: "shown" | "hover" | "hidden";
+  /** what the project bar's tiles say: the whole name, or the initials with the word count */
+  project_tiles: "names" | "initials";
   /** look for updates at start and twice a day; they are installed only when asked */
   check_updates: boolean;
 };

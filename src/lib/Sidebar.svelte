@@ -31,6 +31,7 @@
     onclose,
     oninfo,
     loose = false,
+    colour = null,
   }: {
     /** the folder shown: the project's, or the document's */
     root: string;
@@ -52,6 +53,8 @@
     oninfo?: () => void;
     /** the window's loose files (tabs of no project) shown: said at the top, the folder that of the file in front */
     loose?: boolean;
+    /** the project's colour (CSS), that of the head of its files */
+    colour?: string | null;
   } = $props();
 
   type Found = { what: string; value: string; source: string };
@@ -221,6 +224,7 @@
     {/if}
     <FileTree
       {root}
+      {colour}
       {files}
       {front}
       bind:open={folders}

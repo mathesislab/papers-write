@@ -29,9 +29,9 @@
     outlined,
     onheading,
     onsay,
-    onclose,
     oninfo,
     loose = false,
+    onclose,
     colour = null,
   }: {
     /** the folder shown: the project's, or the document's */
@@ -48,12 +48,12 @@
     onheading: (heading: Heading) => void;
     /** what was done or went wrong, for the foot of the window */
     onsay: (what: string) => void;
-    /** the sidebar hidden (× of the search) */
-    onclose: () => void;
     /** the project's info (Project Settings…): the folder is a project's, its line of what was found and ⚙ shown */
     oninfo?: () => void;
     /** the window's loose files (tabs of no project) shown: said at the top, the folder that of the file in front */
     loose?: boolean;
+    /** the sidebar hidden (Esc in its search) */
+    onclose: () => void;
     /** the project's colour (CSS), that of the head of its files */
     colour?: string | null;
   } = $props();
@@ -216,8 +216,6 @@
       <button role="tab" aria-selected={tab === id} class:on={tab === id} onclick={() => (id === "search" ? find() : (tab = id))}>{name}</button>
     {/each}
     {#if oninfo}<button class="close" onclick={oninfo} title="Project Settings…: its settings, and what was found in its folder" aria-label="Project Settings">⚙</button>{/if}
-    <!-- the sidebar hidden, as View ▸ Show Sidebar and a click on the project's tile do -->
-    <button class="close" onclick={onclose} title="Hide Sidebar" aria-label="Hide Sidebar">×</button>
   </div>
   {#if loose && tab === "files"}
     <div class="found loose" title="Files from anywhere, of no project: a tab's pin puts one back in the project it was taken from"><svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M3 8l2-4h14l2 4M3 8h18v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1zM9.5 12h5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" /></svg><span>Loose Files: the folder of the file in front</span></div>

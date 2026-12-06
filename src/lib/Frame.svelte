@@ -274,6 +274,16 @@
     </svg>
   </button>
 {/snippet}
+<!-- the sidebar shown or hidden, at the left of the tabs, always there (as View ▸ Show Files) -->
+{#snippet sideToggle()}
+  <button class="side-toggle" class:on={side.shown} onclick={toggleSidebar} title={keys(`${side.shown ? "Hide" : "Show"} Sidebar: files, outline, search (⌥⌘S)`)} aria-label="{side.shown ? 'Hide' : 'Show'} Sidebar" aria-pressed={side.shown}>
+    <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round">
+      <rect x="1.75" y="2.75" width="12.5" height="10.5" rx="2" />
+      <path d="M6 2.75v10.5" />
+      {#if side.shown}<path d="M2.25 3.25h3.75v9.5H2.25z" fill="currentColor" stroke="none" opacity="0.35" />{/if}
+    </svg>
+  </button>
+{/snippet}
 {#snippet edge()}
   <!-- the project's colour down the window's left edge, whatever the bar does (Settings ▸ Window) -->
   {#if edgeColour}<div class="edge" data-zen="hide" style:--strip={edgeColour}></div>{/if}
@@ -310,16 +320,16 @@
     {outlined}
     onheading={(h) => onheading?.(h)}
     {onsay}
-    onclose={hideSidebar}
     oninfo={projects.current?.root ? () => (carding = projects.current?.root ?? null) : undefined}
     loose={projects.current?.root === ""}
+    onclose={hideSidebar}
     colour={projects.current?.root ? cssOf(projects.current.colour) : null}
   />
 {/snippet}
 {#snippet folder()}{#if sideRoot}{@render files(sideRoot)}{/if}{/snippet}
 
 <div class="write">
-  <ProjectFrame {side} {offset} {top} bar={tiles} sidebar={sideRoot ? folder : undefined}>
+  <ProjectFrame {side} {offset} {top} lead={sideRoot ? sideToggle : undefined} bar={tiles} sidebar={sideRoot ? folder : undefined}>
     {@render children()}
   </ProjectFrame>
 </div>
@@ -363,6 +373,26 @@
     width: 5px;
     height: 100%;
     z-index: 40;
+  }
+  .side-toggle {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 24px;
+    padding: 0;
+    color: var(--muted);
+    background: none;
+    border: none;
+    border-radius: 5px;
+  }
+  .side-toggle:hover {
+    color: var(--fg);
+    background: var(--chip);
+  }
+  .side-toggle.on {
+    color: var(--fg);
   }
   .edge {
     flex: none;

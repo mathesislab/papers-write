@@ -9,6 +9,10 @@
   import { onMount, type Snippet } from "svelte";
   import TabStrip, { type TabItem } from "./TabStrip.svelte";
   import { REVEAL_FRONT } from "./reveal";
+  import { Menu, MenuItem, PredefinedMenuItem } from "@tauri-apps/api/menu";
+  import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
+  import { REVEAL } from "../editor/platform";
+  import { popupReleased } from "./contextMenu";
 
   type Tab = { label: string; title: string; path: string | null; edited: boolean; front: boolean; pin: "pinned" | "unpinned" | null };
 
@@ -19,11 +23,28 @@
   /** the tab in front: this page's, or one chosen whose page is not drawn yet (this one shown meanwhile, dimmed: the
    *  class `switching` on the document, theme.css) */
   let front = $state(me);
+  /** each tab's file (none: untitled), for its right-click menu */
+  let paths = new Map<string, string | null>();
+
+  /** A tab right-clicked: its file opened in the default app (a PDF in the system's viewer, a text in its editor) or
+   *  shown in the file manager; the tab closed. */
+  async function tabMenu(label: string) {
+    const path = paths.get(label);
+    const item = (text: string, action: () => void) => MenuItem.new({ text, action });
+    const items = await Promise.all([
+      ...(path
+        ? [item("Open in Default App", () => void openPath(path)), item(REVEAL, () => void revealItemInDir(path)), PredefinedMenuItem.new({ item: "Separator" })]
+        : []),
+      item("Close Tab", () => void invoke("close_tab", { label })),
+    ]);
+    await popupReleased(await Menu.new({ items }));
+  }
 
   async function refresh() {
     try {
       const got = await invoke<Tab[]>("tab_strip");
       tabs = got.map((t) => ({ id: t.label, title: t.title, tooltip: t.path, edited: t.edited, pin: t.pin }));
+      paths = new Map(got.map((t) => [t.label, t.path]));
       front = got.find((t) => t.front)?.label ?? me;
     } catch {
       tabs = [];
@@ -68,4 +89,5 @@
   onclose={(label) => invoke("close_tab", { label })}
   onmove={moved}
   onpin={(label) => void invoke("toggle_pin", { label })}
+  onmenu={tabMenu}
 />

@@ -152,7 +152,8 @@
         class="chip"
         class:levelled
         class:level={item.level}
-        style:background={cssOf(item.colour) ?? "var(--tile-none)"}
+        class:loose={item.loose}
+        style:background={item.loose ? null : (cssOf(item.colour) ?? "var(--tile-none)")}
         style:--level={item.level ? `var(--level-${item.level}, var(--due-${{ ok: "far", soon: "near", near: "close", due: "due" }[item.level]}))` : null}
       >
         {#if item.loose}
@@ -279,6 +280,12 @@
   }
   .tile:not(.current):hover .chip {
     filter: brightness(0.94);
+  }
+  /* the loose files: not a project, so no colour; outlined, their box in the text's colour (seen in light and dark) */
+  .chip.loose {
+    border: 1px solid var(--border);
+    background: var(--chip);
+    color: var(--fg);
   }
   .tile.add .chip {
     border: 1px dashed var(--border);

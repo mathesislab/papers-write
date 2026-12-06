@@ -45,11 +45,12 @@ export type LivePreviewSources = {
 export type Span = { from: number; to: number };
 
 /** What an element is rendered as: a formula (by `HoverSources.math`), a figure (its image by `image`), the front
- *  matter (its title). */
+ *  matter (its title), a comment (a small hint, a click on it shows it as typed). */
 export type Rendering =
   | { kind: "math"; tex: string; display: boolean; number?: string }
   | { kind: "image"; path: string; caption?: string; width?: string; height?: string; background?: boolean; side?: "left" | "right"; split?: string }
   | { kind: "front"; title?: string }
+  | { kind: "hint"; text: string }
   | { kind: "cite"; parts: CitePart[]; group: boolean };
 
 /** A part of a citation: its text as typed (a prefix, a locator, `; `), a citation key (`suppress`: `-@key`, the year
@@ -193,6 +194,14 @@ export function blocksOf(state: EditorState, latex = false, numbers: Numbers = N
   const out: Block[] = figuresOf(state, numbers.labels);
   syntaxTree(state).iterate({
     enter(node) {
+      // a comment on lines of its own: a hint in its place (a Marp deck's directives stay, drawn small and muted)
+      if (node.name === "CommentBlock") {
+        const text = state.sliceDoc(node.from, node.to);
+        if (!(marpDeck(state) && text.split("\n").every((l) => MARP_DIRECTIVE.test(l)))) {
+          out.push({ from: state.doc.lineAt(node.from).from, to: state.doc.lineAt(node.to).to, alone: true, what: { kind: "hint", text: "comment" } });
+        }
+        return false;
+      }
       if (node.name === "FrontMatter") {
         const title = /^title:[ \t]*(.*?)[ \t]*$/m.exec(state.sliceDoc(node.from, node.to))?.[1].replace(/^(["'])(.*)\1$/, "$2");
         out.push({ from: node.from, to: state.doc.lineAt(node.to).to, alone: true, what: { kind: "front", ...(title ? { title } : {}) } });
@@ -348,10 +357,13 @@ function divPieces(state: EditorState, from: number, to: number, out: Piece[]) {
   for (const [at, set] of [...kinds].sort((a, b) => a[0] - b[0])) out.push({ type: "line", at, cls: [...set].join(" ") });
 }
 
+/** Whether the text is a deck whose slides its rules start (Marp's). */
+const marpDeck = (state: EditorState) => deckOf(frontMatter(state.sliceDoc(0, Math.min(state.doc.length, 4000)))) === "rules";
+
 /** A Marp deck's directives (`<!-- _class: lead -->`) from `from` to `to`: their lines small and muted, settings of
  *  the slide rather than its text. */
 function marpDirectives(state: EditorState, from: number, to: number, out: Piece[]) {
-  if (deckOf(frontMatter(state.sliceDoc(0, Math.min(state.doc.length, 4000)))) !== "rules") return;
+  if (!marpDeck(state)) return;
   for (let n = state.doc.lineAt(from).number; n <= state.doc.lineAt(to).number; n++) {
     const line = state.doc.line(n);
     if (MARP_DIRECTIVE.test(line.text)) out.push({ type: "line", at: line.from, cls: "cm-lp-directive" });
@@ -441,6 +453,12 @@ export function inlinePieces(state: EditorState, from: number, to: number, analy
           return false;
         }
         case "Image":
+          return false;
+        case "CommentBlock":
+          return false;
+        case "Comment":
+          // a comment within a line: a hint in its place (over lines: shown as typed)
+          out.push({ type: "render", from: node.from, to: node.to, scope: scoped(node), what: { kind: "hint", text: "comment" } });
           return false;
         case "Blockquote":
           linesOf(state, node.from, node.to, from, to, "cm-lp-quote", out);
@@ -593,6 +611,10 @@ class RenderedWidget extends WidgetType {
     } else if (what.kind === "cite") {
       dom.className = "cm-lp-cite";
       dom.textContent = this.value;
+    } else if (what.kind === "hint") {
+      dom.className = "cm-lp-hint";
+      dom.textContent = what.text;
+      dom.title = "A click shows it as typed";
     } else {
       dom.className = what.title ? "cm-lp-title" : "cm-lp-front";
       dom.textContent = what.title ?? "Front matter";
@@ -653,6 +675,7 @@ class Renderings {
     const { hover, image } = this.sources;
     switch (what.kind) {
       case "front":
+      case "hint":
         return "";
       case "image":
         return this.one(`image:${what.path}`, () => image(what.path));
@@ -707,8 +730,8 @@ function blockDecorations(state: EditorState, blocks: Block[], rendered: Rendere
   const ranges: Range<Decoration>[] = [];
   for (const b of blocks) {
     const value = rendered(b.what);
-    // the front matter revealed is its text alone
-    if (typeof value !== "string" || (b.what.kind === "front" && !inPlace.has(b))) continue;
+    // the front matter and a comment revealed are their text alone
+    if (typeof value !== "string" || ((b.what.kind === "front" || b.what.kind === "hint") && !inPlace.has(b))) continue;
     const widget = new RenderedWidget(b.what, value, true);
     if (inPlace.has(b)) ranges.push(Decoration.replace({ widget, block: true }).range(b.from, b.to));
     else ranges.push(Decoration.widget({ widget, block: true, side: 1 }).range(b.to));
@@ -788,6 +811,9 @@ const theme = EditorView.baseTheme({
   // a div's fence line, hidden off the cursor: a low line; speaker notes small and muted with a bar, as the preview
   ".cm-lp-fence": { fontSize: "0.7em", lineHeight: "1.2", color: "var(--muted)" },
   ".cm-lp-small": { fontSize: "0.85em" },
+  // a comment: a small muted word in its place
+  ".cm-lp-hint": { fontSize: "0.75em", color: "var(--muted)", border: "1px solid var(--border, rgba(0,0,0,0.14))", borderRadius: "4px", padding: "0 4px", cursor: "text" },
+  "div.cm-lp-hint": { display: "inline-block" },
   ".cm-lp-directive": { fontSize: "0.8em", color: "var(--muted)", fontFamily: "ui-monospace, Menlo, monospace" },
   ".cm-lp-notes": {
     fontSize: "0.85em",

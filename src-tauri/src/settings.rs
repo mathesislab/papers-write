@@ -330,15 +330,15 @@ pub fn pin_project_bar(app: AppHandle) {
 
 /// The check marks of View ▸ Show Project Bar on Hover and Live Preview, as the settings say.
 fn sync_menu(app: &AppHandle, settings: &Settings) {
-    if let Some(item) = app.menu().and_then(|m| m.get("project-bar")).and_then(|k| k.as_check_menuitem().cloned()) {
+    if let Some(item) = crate::menu::check_item(app, "project-bar") {
         // macOS: Show Project Bar on Hover; elsewhere Pin the Project Bar (the other way round)
         let _ = item.set_checked((settings.project_bar == ProjectBar::Hover) == cfg!(target_os = "macos"));
     }
-    if let Some(item) = app.menu().and_then(|m| m.get("figures-inline")).and_then(|k| k.as_check_menuitem().cloned()) {
+    if let Some(item) = crate::menu::check_item(app, "figures-inline") {
         let _ = item.set_checked(settings.inline_figures);
     }
     // no project bar with a window for each project
-    if let Some(item) = app.menu().and_then(|m| m.get("project-bar")).and_then(|k| k.as_check_menuitem().cloned()) {
+    if let Some(item) = crate::menu::check_item(app, "project-bar") {
         let _ = item.set_enabled(!settings.project_windows);
     }
 }
@@ -512,10 +512,12 @@ pub fn show(app: &AppHandle, section: Option<&str>) {
         Some(section) => format!("/settings#{section}"),
         None => "/settings".to_string(),
     };
+    // as large as its page is zoomed (the interface following the text), else its tabs do not fit
+    let scale = get().scale().max(1.0);
     let builder = WebviewWindowBuilder::new(app, WINDOW, WebviewUrl::App(url.into()))
         .title("Settings")
-        .inner_size(600.0, 680.0)
-        .min_inner_size(480.0, 420.0);
+        .inner_size(640.0 * scale, 680.0 * scale)
+        .min_inner_size(480.0 * scale, 420.0 * scale);
     // a window of its own, not a tab of a document's (macOS)
     #[cfg(target_os = "macos")]
     let builder = builder.tabbing_identifier("papers-write-settings");

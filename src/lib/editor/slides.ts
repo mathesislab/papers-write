@@ -191,3 +191,9 @@ export function slideCount(text: string): { deck: "headings" | "rules"; first: n
   if (!deck) return null;
   return { deck, first: deck === "headings" && hasTitle(front) ? 2 : 1 };
 }
+
+/** Where a text opens: the line after its front matter (`---` … `---` or `...`), else its start. */
+export function startAfterFrontMatter(text: string): number {
+  const front = /^---[ \t]*\r?\n[\s\S]*?\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/.exec(text);
+  return front ? front[0].length : 0;
+}

@@ -65,6 +65,16 @@ pub enum ProjectBar {
     Hidden,
 }
 
+/// What the project bar's tiles say: the project's whole name, or its initials with its main document's word count
+/// and open suggestions under them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ProjectTiles {
+    #[default]
+    Names,
+    Initials,
+}
+
 /// The number of colours of the review's authors (`--review-1` … `--review-6` of the editor).
 pub const REVIEW_COLOURS: u8 = 6;
 
@@ -125,10 +135,13 @@ pub struct Settings {
     /// each project in a window of its own, with no project bar (switched between as windows are); off: the projects
     /// in one window, switched between by the project bar
     pub project_windows: bool,
-    /// a thin bar in the project's colour along the top of its windows
-    pub project_colour_bar: bool,
+    /// a strip in the project's colour down the left edge of its windows, whatever the project bar does (the colour
+    /// that tells the windows apart)
+    pub project_colour_edge: bool,
     /// the project bar: always shown, shown on hover at the window's left edge, or hidden
     pub project_bar: ProjectBar,
+    /// what the project bar's tiles say
+    pub project_tiles: ProjectTiles,
     /// look for updates at start and twice a day; they are installed only when asked
     pub check_updates: bool,
     /// the tabs not shown for this long have their page unloaded (minutes; 0: never), and at most this many keep
@@ -172,8 +185,9 @@ impl Default for Settings {
             pandoc_path: String::new(),
             read_aloud: String::new(),
             project_windows: false,
-            project_colour_bar: false,
+            project_colour_edge: true,
             project_bar: ProjectBar::Shown,
+            project_tiles: ProjectTiles::Names,
             check_updates: true,
             unload_after: 60,
             loaded_tabs: 20,
@@ -575,7 +589,7 @@ mod tests {
         assert_eq!((s.editor_font, s.editor_size, s.indent), (EditorFont::System, 13.5, Indent::Two));
         assert!(s.readable_width && !s.line_numbers && s.spelling && s.symbols.is_empty());
         assert!((s.review_name.as_str(), s.review_email.as_str(), s.review_colour) == ("", "", None));
-        assert!(s.preview_follows == PreviewFollows::Cursor && !s.project_windows && !s.project_colour_bar);
+        assert!(s.preview_follows == PreviewFollows::Cursor && !s.project_windows && s.project_colour_edge);
         assert!(["texmark", "quarto", "latexmk", "pandoc"].iter().all(|t| s.tool(t).is_none()));
         // a file with nothing in it is the defaults
         assert_eq!(serde_json::from_str::<Settings>("{}").unwrap(), s);
@@ -626,8 +640,9 @@ mod tests {
             pandoc_path: "/opt/bin/pandoc".into(),
             read_aloud: "bard --text {text}".into(),
             project_windows: true,
-            project_colour_bar: true,
+            project_colour_edge: false,
             project_bar: ProjectBar::Hover,
+            project_tiles: ProjectTiles::Initials,
             check_updates: false,
             unload_after: 30,
             loaded_tabs: 6,

@@ -1566,10 +1566,21 @@ pub fn has_loose(app: &AppHandle, page: &str) -> bool {
     with_tabs(app, |w| w.get(&window).is_some_and(|win| win.sets.iter().any(|s| s.project.is_none() && !s.pages.is_empty())))
 }
 
-/// The loose files of the window in front shown (their tile in the project bar); whether it has some.
+/// Whether a window has loose files (tabs of no project).
+pub fn any_loose(app: &AppHandle) -> bool {
+    with_tabs(app, |w| w.values().any(|win| win.sets.iter().any(|s| s.project.is_none() && !s.pages.is_empty())))
+}
+
+/// The loose files shown (their tile in the project bar, the sidebar's list of projects): the window in front's, else
+/// another window's; whether there were some.
 pub fn show_loose(app: &AppHandle) -> bool {
-    let Some(window) = front_window(app) else { return false };
+    // the window in front's loose files, else another window's (each project in its own window: the loose files have
+    // one of their own)
+    let front = front_window(app);
     let page = with_tabs(app, |w| {
+        let mut labels: Vec<String> = w.keys().cloned().collect();
+        labels.sort_by_key(|l| Some(l) != front.as_ref());
+        let window = labels.into_iter().find(|l| w[l].sets.iter().any(|s| s.project.is_none() && !s.pages.is_empty()))?;
         let win = w.get_mut(&window)?;
         let i = win.sets.iter().position(|s| s.project.is_none() && !s.pages.is_empty())?;
         win.raise(i);

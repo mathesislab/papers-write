@@ -478,10 +478,10 @@
         </label>
         <label class="row">
           <span>
-            <span class="label">Project colour bar</span>
-            <span class="hint">A thin bar in the project's colour along the top of its windows</span>
+            <span class="label">Project colour at the window's edge</span>
+            <span class="hint">A strip in the project's colour down the left edge of its windows, to tell them apart; with the project bar on hover, the bar slides in from it</span>
           </span>
-          <input type="checkbox" class="switch" bind:checked={settings.project_colour_bar} onchange={save} />
+          <input type="checkbox" class="switch" bind:checked={settings.project_colour_edge} onchange={save} />
         </label>
         <label class="row">
           <span>
@@ -538,6 +538,16 @@
             <option value="shown">Always shown</option>
             <option value="hover">On hover</option>
             <option value="hidden">Hidden</option>
+          </select>
+        </label>
+        <label class="row">
+          <span>
+            <span class="label">Project tiles</span>
+            <span class="hint">What a project's tile in the bar says: its name, or its initials with the word count of its main document and its open suggestions</span>
+          </span>
+          <select bind:value={settings.project_tiles} disabled={settings.project_windows} onchange={save}>
+            <option value="names">Name</option>
+            <option value="initials">Initials and word count</option>
           </select>
         </label>
       </section>

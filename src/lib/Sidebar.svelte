@@ -11,12 +11,13 @@
 
   import { invoke } from "@tauri-apps/api/core";
   import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
-  import { onMount } from "svelte";
-  import { FileTree, type Node } from "papers-write/project";
+  import { onMount, tick } from "svelte";
+  import { FileTree, REVEAL_FRONT, opensInTab, type Node } from "papers-write/project";
   import type { Heading } from "papers-write/editor";
   import OutlineTree from "$lib/OutlineTree.svelte";
   import { listen } from "$lib/events";
   import Search from "./Search.svelte";
+  import ProjectList from "./ProjectList.svelte";
 
   let {
     root,
@@ -28,9 +29,11 @@
     outlined,
     onheading,
     onsay,
-    onclose,
     oninfo,
     loose = false,
+    onclose,
+    colour = null,
+    name = null,
   }: {
     /** the folder shown: the project's, or the document's */
     root: string;
@@ -46,12 +49,16 @@
     onheading: (heading: Heading) => void;
     /** what was done or went wrong, for the foot of the window */
     onsay: (what: string) => void;
-    /** the sidebar hidden (× of the search) */
-    onclose: () => void;
-    /** the project's info (Project Settings…): the folder is a project's, its line of what was found and ⚙ shown */
+    /** the project's info (Project Settings…): the folder is a project's, its line of what was found shown (a click on it opens them) */
     oninfo?: () => void;
     /** the window's loose files (tabs of no project) shown: said at the top, the folder that of the file in front */
     loose?: boolean;
+    /** the sidebar hidden (Esc in its search) */
+    onclose: () => void;
+    /** the project's colour (CSS), that of the head of its files */
+    colour?: string | null;
+    /** the project's name, in the head of its files; none: its folder's */
+    name?: string | null;
   } = $props();
 
   type Found = { what: string; value: string; source: string };
@@ -83,6 +90,8 @@
   let search = $state<Search>();
   /** the file waiting for a yes to go to the Trash */
   let trashing = $state<Node | null>(null);
+  /** the head of the files clicked: the projects to switch to shown under it */
+  let switching = $state<HTMLElement | null>(null);
 
   async function refresh() {
     try {
@@ -153,10 +162,22 @@
     queueMicrotask(() => search?.focus());
   }
 
-  const OPENED = new Set(["markdown", "latex", "text", "bib", "pdf"]);
+  /** A file's way in to its outline: the outline shown, the file opened first when it is not the one in front (the
+   *  sidebar's tab is the project's, so its page shows the outline too). */
+  function toOutline(node: Node) {
+    tab = "outline";
+    if (node.path !== front) open(node);
+  }
 
+  /** The outline's head clicked: back out to the files, the file in front shown among them. */
+  function toFiles() {
+    tab = "files";
+    void tick().then(() => window.dispatchEvent(new Event(REVEAL_FRONT)));
+  }
+
+  /** A file chosen in the tree: in a tab, or in the default app, as its kind says (opening.ts). */
   function open(node: Node) {
-    const done = OPENED.has(node.kind) ? invoke("open_document", { path: node.path }) : openPath(node.path);
+    const done = opensInTab(node.kind) ? invoke("open_document", { path: node.path }) : openPath(node.path);
     done.catch((e) => onsay(String(e)));
   }
 
@@ -197,9 +218,6 @@
     {#each TABS as [id, name] (id)}
       <button role="tab" aria-selected={tab === id} class:on={tab === id} onclick={() => (id === "search" ? find() : (tab = id))}>{name}</button>
     {/each}
-    {#if oninfo}<button class="close" onclick={oninfo} title="Project Settings…: its settings, and what was found in its folder" aria-label="Project Settings">⚙</button>{/if}
-    <!-- the sidebar hidden, as View ▸ Show Sidebar and a click on the project's tile do -->
-    <button class="close" onclick={onclose} title="Hide Sidebar" aria-label="Hide Sidebar">×</button>
   </div>
   {#if loose && tab === "files"}
     <div class="found loose" title="Files from anywhere, of no project: a tab's pin puts one back in the project it was taken from"><svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M3 8l2-4h14l2 4M3 8h18v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1zM9.5 12h5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" /></svg><span>Loose Files: the folder of the file in front</span></div>
@@ -221,6 +239,9 @@
     {/if}
     <FileTree
       {root}
+      {colour}
+      {name}
+      opensOutside={(node) => !opensInTab(node.kind)}
       {files}
       {front}
       bind:open={folders}
@@ -229,9 +250,19 @@
       onreveal={(path) => revealItemInDir(path).catch((e) => onsay(String(e)))}
       ondefault={(path) => openPath(path).catch((e) => onsay(String(e)))}
       ontrash={(node, now) => (now ? trash(node) : (trashing = node))}
+      onhead={(head) => (switching = switching ? null : head)}
+      onoutline={toOutline}
     />
+    {#if switching}<ProjectList anchor={switching} onclose={() => (switching = null)} />{/if}
   </div>
   <div class="body" class:hidden={tab !== "outline"}>
+    {#if front}
+      <!-- the outline's head: the file it is of; a click goes back out to the files, the file shown among them -->
+      <button class="outline-head" title="Back to the files ({front})" onclick={toFiles}>
+        <svg class="back" viewBox="0 0 12 12" width="11" height="11" aria-hidden="true"><path d="M7.5 2.75 4.25 6 7.5 9.25" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg>
+        <span class="file-name">{front.split(/[\\/]/).pop()}</span>
+      </button>
+    {/if}
     {#if outlined}
       <OutlineTree entries={lines} current={currentLine} onselect={chosen} />
     {:else}
@@ -259,15 +290,6 @@
     gap: 2px;
     padding: 6px 6px 5px;
     border-bottom: 1px solid var(--line);
-  }
-  .tabs .close {
-    flex: none;
-    width: 22px;
-    font-size: 15px;
-    line-height: 1;
-  }
-  .tabs .close:hover {
-    color: var(--fg);
   }
   .tabs button {
     flex: 1;
@@ -319,6 +341,45 @@
     flex: 1;
     min-height: 0;
     overflow: auto;
+  }
+  /* the outline's head (the file), as the files' head (the project): at the top, a line under it */
+  .outline-head {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: calc(100% - 12px);
+    height: 32px;
+    box-sizing: border-box;
+    margin: 6px 6px 4px;
+    padding: 5px 8px;
+    font: inherit;
+    font-weight: 600;
+    color: var(--fg);
+    text-align: left;
+    white-space: nowrap;
+    background: color-mix(in srgb, var(--fg) 7%, var(--sidebar));
+    border: none;
+    border-bottom: 2px solid var(--line);
+    border-radius: 5px 5px 0 0;
+    cursor: pointer;
+  }
+  .outline-head:hover {
+    background: color-mix(in srgb, var(--fg) 12%, var(--sidebar));
+  }
+  .outline-head .back {
+    flex: none;
+    color: var(--muted);
+  }
+  .outline-head:hover .back {
+    color: var(--fg);
+  }
+  .file-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .body.search {
     overflow: hidden;

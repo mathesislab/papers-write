@@ -11,8 +11,8 @@
 
   import { invoke } from "@tauri-apps/api/core";
   import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
-  import { onMount } from "svelte";
-  import { FileTree, opensInTab, type Node } from "papers-write/project";
+  import { onMount, tick } from "svelte";
+  import { FileTree, REVEAL_FRONT, opensInTab, type Node } from "papers-write/project";
   import type { Heading } from "papers-write/editor";
   import OutlineTree from "$lib/OutlineTree.svelte";
   import { listen } from "$lib/events";
@@ -159,6 +159,19 @@
     queueMicrotask(() => search?.focus());
   }
 
+  /** A file's way in to its outline: the outline shown, the file opened first when it is not the one in front (the
+   *  sidebar's tab is the project's, so its page shows the outline too). */
+  function toOutline(node: Node) {
+    tab = "outline";
+    if (node.path !== front) open(node);
+  }
+
+  /** The outline's head clicked: back out to the files, the file in front shown among them. */
+  function toFiles() {
+    tab = "files";
+    void tick().then(() => window.dispatchEvent(new Event(REVEAL_FRONT)));
+  }
+
   /** A file chosen in the tree: in a tab, or in the default app, as its kind says (opening.ts). */
   function open(node: Node) {
     const done = opensInTab(node.kind) ? invoke("open_document", { path: node.path }) : openPath(node.path);
@@ -237,10 +250,18 @@
       ondefault={(path) => openPath(path).catch((e) => onsay(String(e)))}
       ontrash={(node, now) => (now ? trash(node) : (trashing = node))}
       onhead={(head) => (switching = switching ? null : head)}
+      onoutline={toOutline}
     />
     {#if switching}<ProjectList anchor={switching} onclose={() => (switching = null)} />{/if}
   </div>
   <div class="body" class:hidden={tab !== "outline"}>
+    {#if front}
+      <!-- the outline's head: the file it is of; a click goes back out to the files, the file shown among them -->
+      <button class="outline-head" title="Back to the files ({front})" onclick={toFiles}>
+        <svg class="back" viewBox="0 0 12 12" width="11" height="11" aria-hidden="true"><path d="M7.5 2.75 4.25 6 7.5 9.25" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg>
+        <span class="file-name">{front.split(/[\\/]/).pop()}</span>
+      </button>
+    {/if}
     {#if outlined}
       <OutlineTree entries={lines} current={currentLine} onselect={chosen} />
     {:else}
@@ -328,6 +349,45 @@
     flex: 1;
     min-height: 0;
     overflow: auto;
+  }
+  /* the outline's head (the file), as the files' head (the project): at the top, a line under it */
+  .outline-head {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: calc(100% - 12px);
+    height: 32px;
+    box-sizing: border-box;
+    margin: 6px 6px 4px;
+    padding: 5px 8px;
+    font: inherit;
+    font-weight: 600;
+    color: var(--fg);
+    text-align: left;
+    white-space: nowrap;
+    background: color-mix(in srgb, var(--fg) 7%, var(--sidebar));
+    border: none;
+    border-bottom: 2px solid var(--line);
+    border-radius: 5px 5px 0 0;
+    cursor: pointer;
+  }
+  .outline-head:hover {
+    background: color-mix(in srgb, var(--fg) 12%, var(--sidebar));
+  }
+  .outline-head .back {
+    flex: none;
+    color: var(--muted);
+  }
+  .outline-head:hover .back {
+    color: var(--fg);
+  }
+  .file-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .body.search {
     overflow: hidden;

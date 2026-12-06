@@ -38,6 +38,7 @@
     badge,
     opensOutside,
     onhead,
+    onoutline,
     extra,
     onopen,
     onnew,
@@ -64,6 +65,8 @@
     /** the head (the project's folder) clicked, under which the app shows what it will (papers-write: the projects
      *  to switch to); none: the head is not a button */
     onhead?: (head: HTMLElement) => void;
+    /** a file's outline asked for (its row's outline button: the Markdown and LaTeX files); none: no button */
+    onoutline?: (node: Node) => void;
     extra?: (node: Node) => Extra[];
     onopen: (node: Node) => void;
     /** a Markdown file of this name to make in a folder of the project */
@@ -427,6 +430,20 @@
         <span class="name">{node.name}</span>
         {#if from}<span class="from">{from}</span>{/if}
         {#if badge?.(node)}{@const mark = badge(node)!}<span class="badge" title={mark.title}>{mark.label}</span>{/if}
+        {#if onoutline && (node.kind === "markdown" || node.kind === "latex") && !node.missing}
+          <!-- in to the file's outline: always on the file in front, on the others under the pointer -->
+          <span
+            class="to-outline"
+            role="button"
+            tabindex="-1"
+            title="Outline of {node.name}"
+            aria-label="Outline"
+            onclick={(e) => (e.stopPropagation(), onoutline(node))}
+            onkeydown={(e) => e.key === "Enter" && (e.stopPropagation(), onoutline(node))}
+          >
+            <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M2.5 4h11M5 8h8.5M7.5 12h6" /></svg>
+          </span>
+        {/if}
         {#if opensOutside?.(node)}
           <svg class="outside" viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-label="Opens in another app">
             <title>Opens in another app</title>
@@ -672,6 +689,30 @@
   }
   /* the app's pill on a file's row (papers-review: the review) */
   /* a file that opens in another app: Lucide's external-link, small and muted, at the end of its row */
+  /* the way in to a file's outline, at the end of its row */
+  .to-outline {
+    flex: none;
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 18px;
+    border-radius: 4px;
+    color: var(--muted);
+    visibility: hidden;
+  }
+  .badge + .to-outline {
+    margin-left: 4px;
+  }
+  .item.front .to-outline,
+  .item:hover .to-outline {
+    visibility: visible;
+  }
+  .to-outline:hover {
+    color: var(--fg);
+    background: color-mix(in srgb, var(--fg) 12%, transparent);
+  }
   .outside {
     flex: none;
     margin-left: auto;

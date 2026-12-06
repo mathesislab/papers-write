@@ -50,6 +50,8 @@ export type Settings = {
   loaded_tabs: number;
   tabs_memory: number;
   tabs_at_start: number;
+  /** which defaults of the tabs' unloading the file has (settings.rs) */
+  tabs_defaults: number;
   /** the project bar: always shown, shown on hover at the window's left edge, or hidden */
   project_bar: "shown" | "hover" | "hidden";
   /** look for updates at start and twice a day; they are installed only when asked */

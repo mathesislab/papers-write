@@ -12,7 +12,7 @@
 
   // The tabs of a window as a strip, shared by papers-write and papers-review: each as wide as its name needs
   // (within bounds), the one in front marked, a close button at its right (shown on the tab in front and on hover).
-  // A click chooses a tab (`onselect`), the close button or a middle click closes it (`onclose`). With `onmove`, a tab
+  // A click chooses a tab (`onselect`; the one in front too, for the app to show it again), the close button or a middle click closes it (`onclose`). With `onmove`, a tab
   // is dragged along the strip to another place (the others making way), told when let go. It only draws: what
   // the tabs are and what choosing does are the app's. A single tab shows too, so that it can be closed. An app may put a
   // control of its own on a tab, before the close button (`extra`, shown like it).
@@ -112,7 +112,7 @@
         tabindex="-1"
         aria-selected={tab.id === front}
         title={tab.tooltip ?? tab.title}
-        onclick={() => !dragged && tab.id !== front && onselect(tab.id)}
+        onclick={() => !dragged && onselect(tab.id)}
         onpointerdown={(e) => press(e, tab.id)}
         onpointermove={move}
         onpointerup={release}

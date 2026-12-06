@@ -17,6 +17,7 @@
   import OutlineTree from "$lib/OutlineTree.svelte";
   import { listen } from "$lib/events";
   import Search from "./Search.svelte";
+  import ProjectList from "./ProjectList.svelte";
 
   let {
     root,
@@ -86,6 +87,8 @@
   let search = $state<Search>();
   /** the file waiting for a yes to go to the Trash */
   let trashing = $state<Node | null>(null);
+  /** the head of the files clicked: the projects to switch to shown under it */
+  let switching = $state<HTMLElement | null>(null);
 
   async function refresh() {
     try {
@@ -233,7 +236,9 @@
       onreveal={(path) => revealItemInDir(path).catch((e) => onsay(String(e)))}
       ondefault={(path) => openPath(path).catch((e) => onsay(String(e)))}
       ontrash={(node, now) => (now ? trash(node) : (trashing = node))}
+      onhead={(head) => (switching = switching ? null : head)}
     />
+    {#if switching}<ProjectList anchor={switching} onclose={() => (switching = null)} />{/if}
   </div>
   <div class="body" class:hidden={tab !== "outline"}>
     {#if outlined}

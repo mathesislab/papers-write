@@ -151,6 +151,7 @@ pub fn run() {
             panetabs::page_path,
             menu::zoom_key,
             projects::project_list,
+            projects::project_menu,
             preview::document_outline,
             preview::chapter_neighbours,
             preview::prepare_preview,

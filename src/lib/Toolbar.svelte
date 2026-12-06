@@ -4,8 +4,11 @@
   // menu of their own (⋯); Find (pressed while the find bar is open, Find or Find and
   // Replace, and a click closes it); then Live Preview (M↓, a Markdown text) and Aa, a panel of how the text is shown:
   // the zoom of the whole window, light, dark or as the system is, the width of its column, and Read Aloud; at the
-  // right the review: a comment on the selection, the review panel, shown or hidden, with the number of open suggestions and comments, and the mode, Editing
-  // or Suggesting (ModeControl). Each button says its key, where it has one (the menus give them).
+  // right the review: a comment on the selection, the review panel, shown or hidden, with the number of open suggestions and comments, and Suggest Changes,
+  // pressed or not, with its menu of views (ModeControl). Each button says its key, where it has one (the menus give them).
+  // The bar folds as it narrows (container queries on its width): wide, zoom, light or dark and Read Aloud are buttons
+  // beside Aa, whose panel keeps the width alone; below 880 px they are in Aa's panel; below 740 px the review's mode
+  // loses its words; below 620 px the blocks go to ⋯, below 500 px code and link too.
 
   import { keys, TEXT_WIDTH, type FindBar, type Format, type ReviewMode, type ReviewView } from "papers-write/editor";
   import { popupReleased } from "papers-write/project";
@@ -263,18 +266,29 @@
         </svg>
       </button>
     {/if}
+    <!-- a wide bar: zoom and light or dark beside Aa, out of its panel -->
+    <span class="wide">
+      <button class="size" onclick={() => onsize(-1)} title={keys("Zoom Out: the whole window, text and all (⌘−)")} aria-label="Zoom Out">A<sup>−</sup></button>
+      <button class="size" onclick={() => onsize(1)} title={keys("Zoom In: the whole window, text and all (⌘=)")} aria-label="Zoom In">A<sup>+</sup></button>
+      <button
+        onclick={() => onappearance(shown === "dark" ? "light" : "dark")}
+        title={`${shown === "dark" ? "Light" : "Dark"} (as the system: View ▸ Appearance)`}
+        aria-label={shown === "dark" ? "Light" : "Dark"}>{@render icon(shown === "dark" ? "light" : "dark")}</button
+      >
+      {#if speak}<ReadAloudButton text={speak} />{/if}
+    </span>
     <div class="pop" bind:this={lookBox}>
       <button class="look" class:on={popover === "look"} onclick={() => toggle("look")} title="How the text is shown: zoom, light or dark, width, Read Aloud" aria-label="Appearance" aria-expanded={popover === "look"}>Aa</button>
       {#if popover === "look"}
         <div class="popover look-panel">
-          <div class="line">
+          <div class="line zoom">
             <span>Zoom</span>
             <span class="buttons">
               <button class="size" onclick={() => onsize(-1)} title={keys("Zoom Out: the whole window, text and all (⌘−)")} aria-label="Zoom Out">A<sup>−</sup></button>
               <button class="size" onclick={() => onsize(1)} title={keys("Zoom In: the whole window, text and all (⌘=)")} aria-label="Zoom In">A<sup>+</sup></button>
             </span>
           </div>
-          <div class="line">
+          <div class="line appearance">
             <span>Appearance</span>
             <span class="buttons segmented">
               {#each [["light", "Light"], ["dark", "Dark"], ["system", "System"]] as [a, name] (a)}
@@ -293,7 +307,7 @@
             <span></span>
             <span class="check"><input type="checkbox" checked={width === null} onchange={(e) => onwidth(e.currentTarget.checked ? null : lastWidth)} />Full width</span>
           </label>
-          {#if speak}<div class="line"><span>Read Aloud</span><span class="buttons"><ReadAloudButton text={speak} /></span></div>{/if}
+          {#if speak}<div class="line speak"><span>Read Aloud</span><span class="buttons"><ReadAloudButton text={speak} /></span></div>{/if}
         </div>
       {/if}
     </div>
@@ -357,14 +371,31 @@
     align-items: center;
     gap: 1px;
   }
-  /* a narrow bar: the blocks, then code and link, go to ⋯ (shown only then), before the bar goes on a second line */
+  /* ⋯ and what it holds: shown only as the bar narrows */
   .more,
   .menu .block,
   .menu .late,
   .menu .early {
     display: none;
   }
-  @container (max-width: 740px) {
+  /* a wide bar: zoom and light or dark out of Aa's panel */
+  .wide {
+    display: none;
+    align-items: center;
+    gap: 1px;
+  }
+  @container (min-width: 880px) {
+    .wide {
+      display: flex;
+    }
+    .look-panel .zoom,
+    .look-panel .appearance,
+    .look-panel .speak {
+      display: none;
+    }
+  }
+  /* narrower: the review's mode without words (ModeControl), then the blocks, code and link to ⋯ */
+  @container (max-width: 620px) {
     .blocks {
       display: none;
     }
@@ -375,7 +406,7 @@
       display: flex;
     }
   }
-  @container (max-width: 610px) {
+  @container (max-width: 500px) {
     .late {
       display: none;
     }

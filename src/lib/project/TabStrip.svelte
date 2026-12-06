@@ -26,6 +26,7 @@
     onclose,
     onmove,
     onpin,
+    onmenu,
     extra,
   }: {
     tabs: TabItem[];
@@ -37,6 +38,8 @@
     onmove?: (id: string, to: number) => void;
     /** a tab's pin clicked: out of its project to the loose files, or back */
     onpin?: (id: string) => void;
+    /** a tab right-clicked: the app's menu for it */
+    onmenu?: (id: string, e: MouseEvent) => void;
     /** a control of the app's on a tab, before its close button */
     extra?: Snippet<[TabItem]>;
   } = $props();
@@ -118,6 +121,7 @@
         onpointerup={release}
         onpointercancel={() => (drag = null)}
         onauxclick={(e) => e.button === 1 && onclose(tab.id)}
+        oncontextmenu={(e) => onmenu && (e.preventDefault(), onmenu(tab.id, e))}
         onkeydown={(e) => e.key === "Enter" && onselect(tab.id)}
       >
         {#if tab.pin}

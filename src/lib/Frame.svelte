@@ -5,8 +5,8 @@
   // The project bar (ProjectBar: a tile per project, the main document's words and open suggestions) is that of the
   // tab's project (`project_bar`); a click on a tile switches the window to its project, or for the current one shows
   // or hides the sidebar; a right-click its menu. It is asked again on `projects-changed`, when the window gets the
-  // focus, when the tab shows another file and when the page says (`loadBarLater`). When Settings ▸ Window says so, a
-  // thin bar in the project's colour is at the top. Project Settings… (⇧⌘I, `project-info`) is a card over the window
+  // focus, when the tab shows another file and when the page says (`loadBarLater`). Unless Settings ▸ Window says not to, a
+  // strip in the project's colour is down the window's left edge. Project Settings… (⇧⌘I, `project-info`) is a card over the window
   // (ProjectCard); so is the card of a new project, asked for when File ▸ Open Project… chose a folder without
   // write.toml (`asking-project`).
   //
@@ -78,7 +78,6 @@
   let carding = $state<string | null>(null);
   /** the folder opened as a project that has no write.toml yet, whose card asks what to write in one */
   let asking = $state<string | null>(null);
-  /** the thin bar in the project's colour at the top (Settings ▸ Window) */
   /** the project's colour down the window's left edge (Settings ▸ Window) */
   let colourEdge = $state(true);
   /** what the tiles say (Settings ▸ Window ▸ Project tiles) */
@@ -314,6 +313,7 @@
     onclose={hideSidebar}
     oninfo={projects.current?.root ? () => (carding = projects.current?.root ?? null) : undefined}
     loose={projects.current?.root === ""}
+    colour={projects.current?.root ? cssOf(projects.current.colour) : null}
   />
 {/snippet}
 {#snippet folder()}{#if sideRoot}{@render files(sideRoot)}{/if}{/snippet}

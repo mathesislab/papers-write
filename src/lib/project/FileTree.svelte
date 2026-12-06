@@ -25,7 +25,8 @@
   import { LogicalPosition } from "@tauri-apps/api/dpi";
   import { getCurrentWebview } from "@tauri-apps/api/webview";
   import { onMount } from "svelte";
-  import type { Kind, Node } from "./types";
+  import type { Node } from "./types";
+  import { FILE_ICONS, fileIcon, fileKind } from "./fileIcons";
 
   let {
     root,
@@ -42,9 +43,12 @@
     ondefault,
     onunlink,
     ontrash,
+    colour = null,
   }: {
     /** the path of the project folder */
     root: string;
+    /** the project's colour (CSS), that of the head of the tree; none: the accent */
+    colour?: string | null;
     files: Node[];
     linked?: Node[];
     /** the file in front */
@@ -242,21 +246,18 @@
     return dir.replace(/^\/Users\/[^/]+/, "~");
   }
 
-  const LABELS: Record<Kind, string> = {
-    folder: "",
-    pdf: "PDF",
-    markdown: "MD",
-    latex: "TEX",
-    text: "TXT",
-    bib: "BIB",
-    image: "IMG",
-    other: "",
-  };
 </script>
 
 {#snippet chevron(open: boolean)}
   <svg class="chevron" class:open viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
     <path d="M4 2.25 7.75 6 4 9.75" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+  </svg>
+{/snippet}
+
+<!-- a file's icon: its kind's glyph (fileIcons.ts), in thin lines, a little smaller than a folder's filled icon -->
+{#snippet iconOf(name: string)}
+  <svg class="glyph file-glyph" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    {@html FILE_ICONS[fileIcon(name)]}
   </svg>
 {/snippet}
 
@@ -286,8 +287,7 @@
 {#snippet nameRow()}
   {#if naming}
     <div class="item naming">
-      <span class="disclosure"></span>
-      <span class="kind markdown">MD</span>
+      <span class="icon">{@render iconOf("new.md")}</span>
       <input
         bind:value={naming.name}
         use:focusName
@@ -321,11 +321,12 @@
         oncontextmenu={(e) => menu(e, node, outside, depth === 0)}
         title={node.path}
       >
-        <span class="disclosure">{#if !empty}{@render chevron(unfolded)}{/if}</span>
-        {@render folderIcon()}
+        <span class="icon">{@render folderIcon()}</span>
         {#if from}{@render linkIcon()}{/if}
         <span class="name">{node.name}</span>
         {#if from}<span class="from">{from}</span>{/if}
+        <!-- the folder's arrow at the end of its row: the icons of files and folders line up at each level -->
+        <span class="disclosure">{#if !empty}{@render chevron(unfolded)}{/if}</span>
       </button>
       {#if unfolded}
         <div class="children" style:--depth={depth + 1}>
@@ -336,6 +337,7 @@
     {:else}
       <button
         class="item"
+        class:quiet={fileKind(node.name)[1] === "quiet"}
         class:front={node.path === front}
         class:missing={node.missing}
         class:selected={selected === node.path}
@@ -345,8 +347,7 @@
         aria-disabled={node.missing}
         title={node.missing ? `${node.path}: not found` : node.path}
       >
-        <span class="disclosure"></span>
-        <span class="kind {node.kind}">{LABELS[node.kind]}</span>
+        <span class="icon">{@render iconOf(node.name)}</span>
         {#if from}{@render linkIcon()}{/if}
         <span class="name">{node.name}</span>
         {#if from}<span class="from">{from}</span>{/if}
@@ -358,8 +359,8 @@
 
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 <div class="tree" bind:this={element} tabindex="-1" onkeydown={keys} role="tree">
-  <h4>Folder</h4>
-  <div class="root" title={root} oncontextmenu={folderMenu} role="presentation">
+  <!-- the project's folder: the head of its tree, in the project's colour, a line under it -->
+  <div class="root" style:--head={colour ?? "var(--accent)"} title={root} oncontextmenu={folderMenu} role="presentation">
     {@render folderIcon()}
     <span class="name">{folder}</span>
   </div>
@@ -379,18 +380,22 @@
   .tree {
     padding: 0 6px 10px;
   }
-  /* the project's folder, above its tree */
+  /* the project's folder, the head of its tree: tinted, a line under it */
   .root {
     display: flex;
     align-items: center;
     gap: 6px;
-    margin: 0 0 3px;
-    padding: 3px 8px;
+    margin: 6px 0 4px;
+    padding: 5px 8px;
     font-weight: 600;
     white-space: nowrap;
+    border-radius: 5px 5px 0 0;
+    background: color-mix(in srgb, var(--head) 22%, transparent);
+    border-bottom: 2px solid var(--head);
   }
   .root .glyph {
-    color: var(--accent);
+    color: var(--head);
+    opacity: 1;
   }
   h4 {
     margin: 12px 8px 3px;
@@ -444,7 +449,14 @@
     -webkit-user-select: text;
     user-select: text;
   }
-  /* a folder's contents: a guide line under the folder's chevron spans them */
+  /* a folder's or a file's icon, the same size: the names line up */
+  .icon {
+    flex: none;
+    width: 16px;
+    display: flex;
+    justify-content: center;
+  }
+  /* a folder's contents: a guide line under the folder's icon spans them */
   .children {
     position: relative;
   }
@@ -453,11 +465,12 @@
     position: absolute;
     top: 0;
     bottom: 2px;
-    left: calc(8px + 9px + (var(--depth) - 1) * 14px - 0.5px);
+    left: calc(8px + 8px + (var(--depth) - 1) * 14px - 0.5px);
     border-left: 1px solid var(--line);
     pointer-events: none;
   }
   .disclosure {
+    margin-left: auto;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -480,6 +493,18 @@
   .glyph {
     flex: none;
     color: var(--muted);
+  }
+  /* files: their glyph's lines closer to the text's colour than the folders' grey; the files one neither edits nor
+     looks at (fileIcons.ts: configuration, logs, built files…) muted, name and glyph */
+  .file-glyph {
+    color: color-mix(in srgb, var(--fg) 62%, transparent);
+  }
+  .item.quiet .name {
+    color: var(--muted);
+  }
+  .item.quiet .file-glyph {
+    color: var(--muted);
+    opacity: 0.7;
   }
   .item.empty .name {
     color: var(--muted);
@@ -510,33 +535,5 @@
     font-size: 10px;
     font-weight: 600;
     line-height: 1.4;
-  }
-  .kind {
-    flex: none;
-    width: 26px;
-    font: 600 8.5px/1 -apple-system, sans-serif;
-    padding: 3px 0;
-    border-radius: 3px;
-    text-align: center;
-    color: #fff;
-    background: #9a9aa2;
-  }
-  .kind:empty {
-    background: none;
-  }
-  .kind.pdf {
-    background: #d04545;
-  }
-  .kind.markdown {
-    background: #4a76d6;
-  }
-  .kind.bib {
-    background: #2f9e6e;
-  }
-  .kind.latex {
-    background: #3d8c8c;
-  }
-  .kind.image {
-    background: #a0659e;
   }
 </style>

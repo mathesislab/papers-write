@@ -37,6 +37,7 @@
     open = $bindable([]),
     badge,
     opensOutside,
+    onhead,
     extra,
     onopen,
     onnew,
@@ -60,6 +61,9 @@
     badge?: (node: Node) => Badge | null;
     /** whether a file opens in another app (the default one), not in a tab: marked at the end of its row */
     opensOutside?: (node: Node) => boolean;
+    /** the head (the project's folder) clicked, under which the app shows what it will (papers-write: the projects
+     *  to switch to); none: the head is not a button */
+    onhead?: (head: HTMLElement) => void;
     extra?: (node: Node) => Extra[];
     onopen: (node: Node) => void;
     /** a Markdown file of this name to make in a folder of the project */
@@ -437,10 +441,20 @@
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 <div class="tree" bind:this={element} tabindex="-1" onkeydown={keys} role="tree">
   <!-- the project's folder: the head of its tree, in the project's colour, a line under it -->
-  <div class="root" style:--head={colour ?? "var(--accent)"} title={root} oncontextmenu={folderMenu} role="presentation">
-    {@render folderIcon()}
-    <span class="name">{folder}</span>
-  </div>
+  {#if onhead}
+    <button class="root head" style:--head={colour ?? "var(--accent)"} title="Switch project ({root})" oncontextmenu={folderMenu} onclick={(e) => onhead(e.currentTarget)}>
+      {@render folderIcon()}
+      <span class="name">{folder}</span>
+      <svg class="more" viewBox="0 0 12 12" width="10" height="10" aria-hidden="true">
+        <path d="M2.75 4.5 6 7.75 9.25 4.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+      </svg>
+    </button>
+  {:else}
+    <div class="root" style:--head={colour ?? "var(--accent)"} title={root} oncontextmenu={folderMenu} role="presentation">
+      {@render folderIcon()}
+      <span class="name">{folder}</span>
+    </div>
+  {/if}
   <div class="level" style:--depth={0}>
     {#if naming?.folder === root}{@render nameRow()}{/if}
     {@render tree(files, 0, false)}
@@ -478,6 +492,30 @@
     z-index: 6;
     height: var(--head-height);
     box-sizing: border-box;
+  }
+  /* the head as a button: the projects to switch to under it */
+  .root.head {
+    width: 100%;
+    font: inherit;
+    font-weight: 600;
+    color: inherit;
+    text-align: left;
+    border: none;
+    border-bottom: 2px solid var(--head);
+    cursor: pointer;
+  }
+  .root.head:hover {
+    background: color-mix(in srgb, var(--head) 32%, transparent);
+  }
+  .root.head .name {
+    flex: 0 1 auto;
+  }
+  .more {
+    flex: none;
+    color: var(--muted);
+  }
+  .root.head:hover .more {
+    color: var(--fg);
   }
   .root .glyph {
     color: var(--head);

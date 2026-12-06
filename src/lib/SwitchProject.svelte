@@ -1,6 +1,7 @@
 <script lang="ts">
   // Switch Project (⌃⌘P; Ctrl+Alt+P elsewhere), as Sublime's Quick Switch Project: a field over the page and the
-  // project switched from last (Enter goes back to it), then the projects of the bar and those opened recently. What is typed keeps those whose name (or folder) has its letters in
+  // open projects, the one switched from last first (Enter goes back to it), and the loose files, then, under a heading
+  // of their own, the projects opened recently. What is typed keeps those whose name (or folder) has its letters in
   // order, the best first, matched as Go to File matches (fuzzy.ts) and shown in bold; Enter switches the window to the
   // project (as its tile does), the last line opens another (Open Project…). Up, Down, Esc.
 
@@ -12,7 +13,7 @@
 
   let { onclose }: { onclose: () => void } = $props();
 
-  type Offered = { root: string; name: string; colour: Colour; current: boolean };
+  type Offered = { root: string; name: string; colour: Colour; current: boolean; open: boolean };
   let projects = $state.raw<Offered[]>([]);
   let query = $state("");
   let at = $state(0);
@@ -81,12 +82,16 @@
     <input bind:this={field} bind:value={query} onkeydown={keys} placeholder="Switch to a project" spellcheck="false" autocomplete="off" />
     <ul>
       {#each shown as { project: p, inName, inRoot }, i (p.root)}
+        <!-- without a query, the open projects and the recent ones under headings of their own -->
+        {#if !query.trim() && (i === 0 ? p.open : p.open !== shown[i - 1].project.open)}
+          <li class="heading" role="presentation">{p.open ? "Open" : "Recent"}</li>
+        {/if}
         <li class:on={i === at}>
           <button onclick={() => go(i)} onmousemove={() => (at = i)}>
-            <span class="dot" style:background={cssOf(p.colour) ?? "var(--line)"}></span>
+            {#if p.root}<span class="dot" style:background={cssOf(p.colour) ?? "var(--line)"}></span>{:else}<svg class="box" viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path d="M3 8l2-4h14l2 4M3 8h18v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1zM9.5 12h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" /></svg>{/if}
             <span class="name">{#each pieces(p.name, inName) as piece, k (k)}{#if piece.on}<b>{piece.text}</b>{:else}{piece.text}{/if}{/each}</span>
             {#if p.current}<span class="here">this window</span>{/if}
-            <span class="root">{#each pieces(p.root, inRoot) as piece, k (k)}{#if piece.on}<b>{piece.text}</b>{:else}{piece.text}{/if}{/each}</span>
+            <span class="root">{#if !p.root}the tabs of no project{/if}{#each pieces(p.root, inRoot) as piece, k (k)}{#if piece.on}<b>{piece.text}</b>{:else}{piece.text}{/if}{/each}</span>
           </button>
         </li>
       {/each}
@@ -160,6 +165,19 @@
     height: 9px;
     border-radius: 50%;
     align-self: center;
+  }
+  .box {
+    flex: none;
+    align-self: center;
+    color: var(--muted);
+  }
+  .heading {
+    margin: 8px 12px 2px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
   }
   .name {
     flex: none;

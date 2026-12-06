@@ -12,7 +12,7 @@
   import { invoke } from "@tauri-apps/api/core";
   import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
   import { onMount } from "svelte";
-  import { FileTree, type Node } from "papers-write/project";
+  import { FileTree, opensInTab, type Node } from "papers-write/project";
   import type { Heading } from "papers-write/editor";
   import OutlineTree from "$lib/OutlineTree.svelte";
   import { listen } from "$lib/events";
@@ -156,10 +156,9 @@
     queueMicrotask(() => search?.focus());
   }
 
-  const OPENED = new Set(["markdown", "latex", "text", "bib", "pdf"]);
-
+  /** A file chosen in the tree: in a tab, or in the default app, as its kind says (opening.ts). */
   function open(node: Node) {
-    const done = OPENED.has(node.kind) ? invoke("open_document", { path: node.path }) : openPath(node.path);
+    const done = opensInTab(node.kind) ? invoke("open_document", { path: node.path }) : openPath(node.path);
     done.catch((e) => onsay(String(e)));
   }
 
@@ -225,6 +224,7 @@
     <FileTree
       {root}
       {colour}
+      opensOutside={(node) => !opensInTab(node.kind)}
       {files}
       {front}
       bind:open={folders}

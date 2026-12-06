@@ -8,6 +8,7 @@
   import { getCurrentWebview } from "@tauri-apps/api/webview";
   import { onMount, type Snippet } from "svelte";
   import TabStrip, { type TabItem } from "./TabStrip.svelte";
+  import { REVEAL_FRONT } from "./reveal";
 
   type Tab = { label: string; title: string; path: string | null; edited: boolean; front: boolean; pin: "pinned" | "unpinned" | null };
 
@@ -63,7 +64,7 @@
   {tabs}
   {front}
   {extra}
-  onselect={(label) => invoke("select_tab", { label })}
+  onselect={(label) => (label === me ? window.dispatchEvent(new Event(REVEAL_FRONT)) : invoke("select_tab", { label }))}
   onclose={(label) => invoke("close_tab", { label })}
   onmove={moved}
   onpin={(label) => void invoke("toggle_pin", { label })}

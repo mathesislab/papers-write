@@ -24,9 +24,10 @@
   import { REVEAL, trashKey } from "../editor/platform";
   import { LogicalPosition } from "@tauri-apps/api/dpi";
   import { getCurrentWebview } from "@tauri-apps/api/webview";
-  import { onMount } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import type { Node } from "./types";
   import { FILE_ICONS, fileIcon, fileKind } from "./fileIcons";
+  import { REVEAL_FRONT } from "./reveal";
 
   let {
     root,
@@ -166,11 +167,19 @@
       } catch {}
     };
     claim();
-    const unlisten = getCurrentWebview().listen<boolean>("tab-shown", (e) => e.payload && claim());
+    const unlisten = getCurrentWebview().listen<boolean>("tab-shown", (e) => {
+      if (!e.payload) return;
+      reveal(true);
+      claim();
+    });
     window.addEventListener("focus", claim);
+    // this page's tab clicked while in front: the file shown again
+    const again = () => reveal(true);
+    window.addEventListener(REVEAL_FRONT, again);
     return () => {
       unlisten.then((f) => f());
       window.removeEventListener("focus", claim);
+      window.removeEventListener(REVEAL_FRONT, again);
     };
   });
 
@@ -242,6 +251,60 @@
   function toggle(folder: Node) {
     open = opened.has(folder.path) ? open.filter((p) => p !== folder.path) : [...open, folder.path];
   }
+
+  /** the file in front last shown in the tree: shown again only when another, or when its tab comes to the front */
+  let revealed: string | null = null;
+
+  /** The file in front shown in the tree: the folders it is in opened, its row scrolled to (not given the keys). Once
+   *  per file, so that a folder closed by hand stays closed; `again`, as its tab comes to the front. */
+  function reveal(again = false) {
+    const sep = root.includes("/") ? "/" : "\\";
+    if (!front || !front.startsWith(root + sep) || !files.length || (!again && revealed === front)) return;
+    revealed = front;
+    const parts = front.slice(root.length + 1).split(sep).slice(0, -1);
+    const folders = parts.map((_, i) => root + sep + parts.slice(0, i + 1).join(sep));
+    const closed = folders.filter((f) => !opened.has(f));
+    if (closed.length) open = [...open, ...closed];
+    const shown = front;
+    void tick().then(() => rows().find((r) => r.dataset.path === shown)?.scrollIntoView({ block: "nearest" }));
+  }
+
+  $effect(() => {
+    void [front, files];
+    untrack(() => reveal());
+  });
+
+  /** The rows stuck at the top (the head, open folders whose files scroll under them) marked, the lowest with a
+   *  shadow: rows are hidden above it. Asked as the tree scrolls and as it changes. */
+  function markStuck() {
+    if (!element) return;
+    const sticky = [...element.querySelectorAll<HTMLElement>(".root, .folder-row.open")];
+    let last: HTMLElement | null = null;
+    for (const row of sticky) {
+      // stuck: what holds it (the tree for the head, the folder's box) has gone further up than the row
+      const holder = row.classList.contains("root") ? element : row.parentElement;
+      const stuck = !!holder && holder.getBoundingClientRect().top < row.getBoundingClientRect().top - 0.5 - (row.classList.contains("root") ? 6 : 0);
+      row.classList.toggle("stuck", stuck);
+      row.classList.remove("last-stuck");
+      if (stuck && (!last || row.getBoundingClientRect().bottom >= last.getBoundingClientRect().bottom)) last = row;
+    }
+    last?.classList.add("last-stuck");
+  }
+
+  $effect(() => {
+    if (!element) return;
+    // the box that scrolls: the nearest one above the tree that does
+    let scroller: HTMLElement | null = element.parentElement;
+    while (scroller && !/(auto|scroll)/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+    if (!scroller) return;
+    const box = scroller;
+    box.addEventListener("scroll", markStuck, { passive: true });
+    return () => box.removeEventListener("scroll", markStuck);
+  });
+  $effect(() => {
+    void [open, files];
+    void tick().then(markStuck);
+  });
 
   /** The folder holding a path, with the home folder as ~ (empty for a path at the root). */
   function parent(path: string): string {
@@ -315,8 +378,12 @@
     {#if node.kind === "folder"}
       {@const empty = !node.children?.length}
       {@const unfolded = (!empty && opened.has(node.path)) || naming?.folder === node.path}
+      <!-- an open folder's row stays at the top while its files scroll under it (under the head and the folders it is
+           in), so that it can be closed at once -->
+      <div class="folder" style:--level={depth}>
       <button
-        class="item"
+        class="item folder-row"
+        class:open={unfolded}
         class:empty
         class:selected={selected === node.path}
         data-path={node.path}
@@ -337,6 +404,7 @@
           {#if node.children}{@render tree(node.children, depth + 1, outside)}{/if}
         </div>
       {/if}
+      </div>
     {:else}
       <button
         class="item"
@@ -387,6 +455,9 @@
 
 <style>
   .tree {
+    /* a row's height, and the head's: where the open folders stick while their files scroll */
+    --row: 24px;
+    --head-height: 32px;
     padding: 0 6px 10px;
   }
   /* the project's folder, the head of its tree: tinted, a line under it */
@@ -399,8 +470,14 @@
     font-weight: 600;
     white-space: nowrap;
     border-radius: 5px 5px 0 0;
-    background: color-mix(in srgb, var(--head) 22%, transparent);
+    background: color-mix(in srgb, var(--head) 22%, var(--sidebar, var(--bg)));
     border-bottom: 2px solid var(--head);
+    /* the head stays at the top while the files scroll */
+    position: sticky;
+    top: 0;
+    z-index: 6;
+    height: var(--head-height);
+    box-sizing: border-box;
   }
   .root .glyph {
     color: var(--head);
@@ -419,6 +496,10 @@
     align-items: center;
     gap: 6px;
     width: 100%;
+    height: var(--row);
+    box-sizing: border-box;
+    /* scrolled to (the file in front, the keys' row): below the head and the open folders stuck above it */
+    scroll-margin-top: calc(var(--head-height) + var(--depth) * var(--row));
     font: inherit;
     color: inherit;
     text-align: left;
@@ -430,6 +511,24 @@
   }
   .item:hover:not(.missing, .naming) {
     background: var(--chip);
+  }
+  /* an open folder's row, stuck under the head and the folders it is in while its files scroll: drawn on the
+     sidebar's colour; the lowest one stuck has a shadow, as the rows above it are hidden */
+  .folder-row.open {
+    position: sticky;
+    top: calc(var(--head-height) + var(--level) * var(--row));
+    z-index: calc(5 - var(--level));
+    background: var(--sidebar, var(--bg));
+  }
+  .folder-row.open:hover {
+    background: linear-gradient(var(--chip), var(--chip)) var(--sidebar, var(--bg));
+  }
+  .folder-row:global(.stuck) {
+    border-radius: 0;
+  }
+  .folder-row:global(.last-stuck),
+  .root:global(.last-stuck) {
+    box-shadow: 0 4px 5px -3px rgba(0, 0, 0, 0.35);
   }
   /* the row the keys are on */
   .item.selected {

@@ -1,10 +1,11 @@
 <script lang="ts">
   import { showMenu } from "papers-write/project";
-  // The review's mode, at the right of the toolbar: Editing or Suggesting, a click on either switches to it (⇧⌘E
-  // switches too), Suggesting in the user's colour; the ▾ is a menu of the views of the suggestions in Editing (All
-  // Markup, Accepted, Original), the one shown said after Editing when it is not All Markup. An untitled document has
-  // no review: it edits. Suggesting says where suggestions go (`where`: in the text as CriticMarkup, or in the review's
-  // notes). The review panel is a button of its own (Toolbar).
+  // The review's mode, at the right of the toolbar: one button, Suggest Changes, off (Editing) unless pressed, then in
+  // the user's colour (⇧⌘E switches too); the ▾ is a menu of the views of the suggestions in Editing (All Markup,
+  // Accepted, Original), and where the project keeps its suggestions. A view other than All Markup, or where
+  // suggestions go while suggesting (`where`: in the text as CriticMarkup, or in the review's notes), is said after the
+  // button, unless the toolbar is narrow. An untitled document has no review: it edits. The review panel is a button
+  // of its own (Toolbar). The pen over a line is Lucide's (https://lucide.dev, ISC License).
 
   import { CheckMenuItem, Menu, PredefinedMenuItem } from "@tauri-apps/api/menu";
   import { keys } from "papers-write/editor";
@@ -63,30 +64,26 @@
   const viewName = $derived(VIEWS.find(([v]) => v === view)?.[1] ?? "");
 </script>
 
-<div class="mode" class:suggesting={mode === "suggest"} style:--user={colour} role="radiogroup" aria-label="Mode">
-  <button
-    class:on={mode === "edit"}
-    onclick={() => onmode("edit")}
-    role="radio"
-    aria-checked={mode === "edit"}
-    title={mode === "edit" ? "Editing: the text changes as typed" : keys("Edit the text (⇧⌘E)")}
-  >
-    Editing{#if mode === "edit" && view !== "markup"}<span class="view">· {viewName}</span>{/if}
-  </button>
+<div class="mode" class:suggesting={mode === "suggest"} style:--user={colour}>
   <button
     class="suggest"
     class:on={mode === "suggest"}
-    onclick={() => onmode("suggest")}
+    onclick={() => onmode(mode === "suggest" ? "edit" : "suggest")}
     disabled={!reviewing}
-    role="radio"
-    aria-checked={mode === "suggest"}
+    aria-pressed={mode === "suggest"}
+    aria-label="Suggest Changes"
     title={!reviewing
       ? "Save the document to suggest changes"
       : mode === "suggest"
-        ? `Suggesting: what is typed is a suggestion${where ? `, kept ${where}` : ""}`
-        : keys(`Suggest changes${where ? `, kept ${where}` : ""} (⇧⌘E)`)}
+        ? keys(`Suggesting: what is typed is a suggestion${where ? `, kept ${where}` : ""}. Click: edit the text again (⇧⌘E)`)
+        : keys(`Suggest Changes: what is typed becomes a suggestion${where ? `, kept ${where}` : ""} (⇧⌘E)`)}
   >
-    Suggesting{#if mode === "suggest" && where}<span class="view">· {where}</span>{/if}
+    <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M13 21h8" />
+      <path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z" />
+      <path d="m15 5 4 4" />
+    </svg>
+    {#if mode === "suggest" && where}<span class="view">{where}</span>{:else if mode === "edit" && view !== "markup"}<span class="view">{viewName}</span>{/if}
   </button>
   <button class="more" onclick={menu} disabled={!reviewing} title="View: All Markup, Accepted, Original; where suggestions are kept" aria-label="View">
     <svg viewBox="0 0 10 10" width="8" height="8" aria-hidden="true"><path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>
@@ -113,7 +110,7 @@
     color: var(--muted);
     background: none;
     border: none;
-    padding: 0 8px;
+    padding: 0 6px;
     white-space: nowrap;
   }
   button + button {
@@ -144,5 +141,11 @@
   .view {
     font-weight: 400;
     opacity: 0.85;
+  }
+  /* the toolbar narrow (Toolbar's container; the width goes with its own): the button alone */
+  @container (max-width: 740px) {
+    .view {
+      display: none;
+    }
   }
 </style>

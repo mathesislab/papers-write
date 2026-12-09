@@ -77,6 +77,7 @@
     type FindBar,
     type FindCommand,
     type Heading,
+    headingTitle,
     currentHeading,
     type ProjectQuery,
     type Format,
@@ -1074,8 +1075,27 @@
   }
 
   /** ⌃-click in the preview: the words of its block looked for in the text, the word clicked marked there. */
+  /** A heading of the preview clicked (`text`: its number and title, "3.4 Sampling"): the word clicked in the text's
+   *  heading of that title (`## Sampling {#sampling}`), the first such; null when no heading has it. The words of a
+   *  heading are often in other lines too, which the search by words would find first. */
+  function headingPlace(text: string, word: string): [number, number] | null {
+    const plain = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+    const title = plain(text).replace(/^(?:\d+ )+/, "");
+    if (!title) return null;
+    let at = 0;
+    for (const line of current().split("\n")) {
+      const m = /^#{1,6}[ \t]+/.exec(line);
+      if (m && plain(headingTitle(line)) === title) {
+        const i = word ? line.indexOf(word, m[0].length) : -1;
+        return i >= 0 ? [at + i, at + i + word.length] : [at + m[0].length, at + line.length];
+      }
+      at += line.length + 1;
+    }
+    return null;
+  }
+
   async function previewToSource(text: string, word: string, around: { before: string[]; after: string[] }, share?: number) {
-    const place = await invoke<[number, number] | null>("place_in_text", { text: current(), query: text, word, around }).catch(() => null);
+    const place = headingPlace(text, word) ?? (await invoke<[number, number] | null>("place_in_text", { text: current(), query: text, word, around }).catch(() => null));
     // a plain click in the preview beside (`share`: its height there): the word put at that height in the text, the
     // preview left where it is (the pane clicked leads)
     if (place && share != null) {

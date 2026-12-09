@@ -548,13 +548,25 @@
     return to[i - 1] + k * (to[i] - to[i - 1]);
   }
 
-  /** Where on the screen the two are matched, as a share of the height: the cursor's line where it shows, else the
-   *  top (the cursor above what shows) or the bottom (below it). */
-  function matchedAt(view: EditorView): number {
+  /** Where on the screen the two are matched, as a share of the height: the cursor's line where it shows; else the
+   *  edge the view is scrolled towards (the bottom going down, the top going up), the place matched moving there as
+   *  the view is scrolled, across the whole height in half a screen's scroll, so that it never jumps. `moved`: the
+   *  scroll since the last time, as a share of the height (down: more than 0). */
+  function matchedAt(view: EditorView, moved = 0): number {
     const height = view.scrollDOM.clientHeight || 1;
-    const y = view.lineBlockAt(view.state.selection.main.head).top + textPad(view) - view.scrollDOM.scrollTop;
-    return Math.min(1, Math.max(0, y / height));
+    const line = view.lineBlockAt(view.state.selection.main.head);
+    const y = (line.top + line.height / 2 + textPad(view) - view.scrollDOM.scrollTop) / height;
+    if (y >= 0 && y <= 1) return (matched = y);
+    if (moved) {
+      const step = Math.abs(moved) * 2;
+      matched = moved > 0 ? Math.min(1, matched + step) : Math.max(0, matched - step);
+    }
+    return (matched = Math.min(1, Math.max(0, matched)));
   }
+  /** the place matched last (`matchedAt`), and the tops of the text and the preview then */
+  let matched = 0.5;
+  let textWas = 0;
+  let previewWas = 0;
 
   /** The preview scrolled to the text's place. */
   function previewFollows() {
@@ -563,9 +575,13 @@
     if (!view || !at || !scrollsWith()) return;
     const map = anchors(view);
     if (!map) return;
-    const share = matchedAt(view);
-    const y = view.scrollDOM.scrollTop + share * view.scrollDOM.clientHeight;
-    previewPane?.scrollToY(across(y, map.text, map.shown) - share * at.height);
+    const top = view.scrollDOM.scrollTop;
+    const share = matchedAt(view, (top - textWas) / (view.scrollDOM.clientHeight || 1));
+    textWas = top;
+    const y = top + share * view.scrollDOM.clientHeight;
+    const to = across(y, map.text, map.shown) - share * at.height;
+    previewPane?.scrollToY(to);
+    previewWas = Math.max(0, Math.min(to, at.total - at.height));
   }
 
   /** The text scrolled to the preview's place (scrolled by hand, its top `top`), the cursor left where it is. */
@@ -575,9 +591,11 @@
     if (!view || !at) return;
     const map = anchors(view);
     if (!map) return;
-    const share = matchedAt(view);
+    const share = matchedAt(view, (top - previewWas) / (at.height || 1));
+    previewWas = top;
     const y = across(top + share * at.height, map.shown, map.text) - share * view.scrollDOM.clientHeight;
     const to = Math.round(Math.max(0, Math.min(y, view.scrollDOM.scrollHeight - view.scrollDOM.clientHeight)));
+    textWas = to;
     if (Math.abs(to - view.scrollDOM.scrollTop) < 1) return;
     textSetTo = to;
     view.scrollDOM.scrollTop = to;

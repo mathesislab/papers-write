@@ -478,7 +478,7 @@
     // where the text is read, kept (the view moved, or the cursor)
     if (u.selectionSet || u.viewportChanged || u.geometryChanged) keepPlace();
     // the preview beside, scrolled with the text: matched again at the cursor's new line, at once
-    if (u.selectionSet && scrollsWith() && !syncing) syncing = requestAnimationFrame(() => ((syncing = 0), previewFollows()));
+    if (u.selectionSet && scrollsWith() && !previewLeads && !syncing) syncing = requestAnimationFrame(() => ((syncing = 0), previewFollows()));
     if (!(byView() ? u.docChanged : u.selectionSet || u.docChanged)) return;
     clearTimeout(following);
     following = setTimeout(follow, 150);
@@ -506,6 +506,8 @@
    *  `textFollows`), not block by block. */
   const scrollsWith = () => previewing && !previewTab && follows === "view" && markdown;
   let syncing = 0;
+  /** the cursor put by a click in the preview: the preview not moved for it */
+  let previewLeads = false;
   /** the text's scroll set by the preview's, not told back */
   let textSetTo = -1;
 
@@ -1054,10 +1056,22 @@
   }
 
   /** ⌃-click in the preview: the words of its block looked for in the text, the word clicked marked there. */
-  async function previewToSource(text: string, word: string, around: { before: string[]; after: string[] }, nearest = false) {
+  async function previewToSource(text: string, word: string, around: { before: string[]; after: string[] }, share?: number) {
     const place = await invoke<[number, number] | null>("place_in_text", { text: current(), query: text, word, around }).catch(() => null);
-    // a plain click (`nearest`): the text scrolled the least, the panes following each other kept in step
-    if (place) editor?.markFound(place[0], place[1], nearest);
+    // a plain click in the preview beside (`share`: its height there): the word put at that height in the text, the
+    // preview left where it is (the pane clicked leads)
+    if (place && share != null) {
+      previewLeads = true;
+      editor?.markFound(place[0], place[1], "none");
+      previewLeads = false;
+      const view = editor?.view();
+      if (!view) return;
+      const line = view.lineBlockAt(view.state.selection.main.head);
+      const y = line.top + line.height / 2 + textPad(view) - share * view.scrollDOM.clientHeight;
+      const to = Math.round(Math.max(0, Math.min(y, view.scrollDOM.scrollHeight - view.scrollDOM.clientHeight)));
+      textSetTo = to;
+      view.scrollDOM.scrollTop = to;
+    } else if (place) editor?.markFound(place[0], place[1]);
     else say("Not found in the text");
   }
 
@@ -1707,7 +1721,7 @@
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div class="split" onpointerdown={drag}></div>
     <div class="pane" style:width={width ? `${width * 100}%` : "45%"} onfocusin={() => setActive(true)}>
-      <Preview bind:this={previewPane} {html} error={said} {block} onscrolled={follows === "view" && !scrollsWith() ? followPreviewTab : undefined} free={scrollsWith()} onscrolledTo={scrollsWith() ? textFollows : undefined} onloaded={() => scrollsWith() && previewFollows()} onsource={previewToSource} onblock={scrollToBlock} onplace={(text, word, around) => void previewToSource(text, word, around, true)} onpdf={path ? previewToPdf : undefined} previous={chapters.previous} next={chapters.next} onchapter={(file, atEnd) => openChapter(file, false, atEnd)} onlink={openLink} panes={{ mode: panesMode, onpanes: setPanes }} slides={deck} />
+      <Preview bind:this={previewPane} {html} error={said} {block} onscrolled={follows === "view" && !scrollsWith() ? followPreviewTab : undefined} free={scrollsWith()} onscrolledTo={scrollsWith() ? textFollows : undefined} onloaded={() => scrollsWith() && previewFollows()} onsource={previewToSource} onblock={scrollToBlock} onplace={(text, word, around, share) => void previewToSource(text, word, around, share)} onpdf={path ? previewToPdf : undefined} previous={chapters.previous} next={chapters.next} onchapter={(file, atEnd) => openChapter(file, false, atEnd)} onlink={openLink} panes={{ mode: panesMode, onpanes: setPanes }} slides={deck} />
       <button class="close-pane" onclick={() => togglePreview()} title="Hide Preview" aria-label="Hide Preview">×</button>
     </div>
   {:else if pdfBeside && path}

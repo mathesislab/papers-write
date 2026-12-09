@@ -13,6 +13,9 @@
   import { LogicalPosition } from "@tauri-apps/api/dpi";
   import { showPdfImages } from "$lib/pdfImage";
   import { keys } from "papers-write/editor";
+  // the page's colours and font, Live Preview's too
+  import PAPER from "$lib/paper.css?raw";
+  import PAGE from "$lib/preview.css?raw";
 
   let {
     html,
@@ -170,83 +173,24 @@
     chapterLinks();
   });
 
-  const SHEET = `
-    :root { color-scheme: light dark; --fg: #1d1d1f; --bg: #fdfdfd; --muted: #6e6e73; --rule: #888; --code: rgba(0,0,0,.05); --link: #2f6fde; --ins: #1a7f37; --del: #cf222e; }
-    @media (prefers-color-scheme: dark) { :root:not([data-theme=light]) { --fg: #e8e8ea; --bg: #1e1e20; --muted: #9a9aa0; --rule: #888; --code: rgba(255,255,255,.08); --link: #7ea6f5; --ins: #56d364; --del: #ff7b72; } }
-    :root[data-theme=dark] { color-scheme: dark; --fg: #e8e8ea; --bg: #1e1e20; --muted: #9a9aa0; --rule: #888; --code: rgba(255,255,255,.08); --link: #7ea6f5; --ins: #56d364; --del: #ff7b72; }
-    :root[data-theme=light] { color-scheme: light; }
-    html { background: var(--bg); }
-    body { box-sizing: border-box; max-width: 42em; margin: 0 auto; padding: 2em 1.5em 40vh; color: var(--fg);
-      font: 16px/1.55 "Iowan Old Style", "Palatino", "Charter", Georgia, serif; hyphens: auto; overflow-wrap: break-word; }
-    h1, h2, h3, h4 { line-height: 1.25; margin: 1.6em 0 .5em; }
-    h1 { font-size: 1.6em; } h2 { font-size: 1.3em; } h3 { font-size: 1.1em; } h4 { font-size: 1em; font-style: italic; }
-    p { margin: 0 0 .9em; text-align: justify; }
-    a { color: var(--link); text-decoration: none; }
-    code, pre { font: .85em ui-monospace, Menlo, monospace; background: var(--code); border-radius: 3px; }
-    code { padding: 0 .25em; } pre { padding: .6em .8em; overflow-x: auto; } pre code { padding: 0; background: none; }
-    blockquote { margin: 1em 0; padding-left: 1em; border-left: 3px solid var(--rule); color: var(--muted); }
-    figure { margin: 1.4em 0; text-align: center; }
-    img { max-width: 100% !important; height: auto !important; margin-left: 0 !important; margin-right: 0 !important; cursor: zoom-in; }
-    img.pw-wide { display: block; width: calc(100vw - 2em) !important; max-width: none !important; margin-left: calc(50% - 50vw + 1em) !important; cursor: zoom-out; }
-    .small { font-size: .85em; } .small p { text-align: left; }
-    .pw-bg { position: relative; } .pw-bg img { outline: 1px dashed var(--muted); outline-offset: 2px; }
-    .pw-bg::before { content: attr(data-bg); position: absolute; left: 0; top: -1.2em; font: 600 10px/1 system-ui, sans-serif; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
-    .pw-bg-left { float: left; margin: 0 1.2em .6em 0; } .pw-bg-right { float: right; margin: 0 0 .6em 1.2em; }
-    .pw-bg-left img, .pw-bg-right img { width: 100%; }
-    [data-slide] { position: relative; clear: both; }
-    [data-slide]::after { content: attr(data-slide); position: absolute; right: 0; top: .3em; font: 600 11px/1 system-ui, sans-serif; color: var(--muted); border: 1px solid currentColor; border-radius: 3px; padding: 2px 4px; background: var(--bg); }
-    h1[data-slide], h2[data-slide] { border-top: 1px solid var(--rule); padding: .6em 2.6em 0 0; }
-    p[data-slide], ul[data-slide], div[data-slide] { padding-right: 2.6em; }
-    hr[data-slide] { overflow: visible; margin: 2.2em 0 1.2em; }
-    hr[data-slide]::after { top: .5em; }
-    .notes { font: .8em/1.45 system-ui, sans-serif; color: var(--muted); border-left: 2px solid var(--rule); padding: .1em 0 .1em .8em; margin: 0 0 1em; }
-    .notes::before { content: "Notes"; display: block; font-weight: 600; font-size: .85em; letter-spacing: .04em; text-transform: uppercase; }
-    .notes p { text-align: left; margin: 0 0 .4em; }
-    @media (min-width: 74em) { .notes { float: right; clear: right; width: 14em; margin-right: -16em; } }
-    figcaption, caption { font-size: .85em; color: var(--muted); margin-top: .4em; text-align: left; }
-    math[display="block"] { display: block; margin: 1em 0; text-align: center; overflow-x: auto; }
-    .eqn { position: relative; } .eqn p { margin: 0; text-align: center; }
-    .eqno { position: absolute; right: 0; top: 50%; transform: translateY(-50%); }
-    table { border-collapse: collapse; margin: 1.2em auto; font-size: .92em; border-top: 1.5px solid var(--fg); border-bottom: 1.5px solid var(--fg); }
-    caption { caption-side: top; text-align: center; margin-bottom: .4em; }
-    th { border-bottom: 1px solid var(--fg); } th, td { padding: .25em .7em; text-align: left; }
-    hr { border: 0; border-top: 1px solid var(--rule); margin: 2em 0; }
-    #refs { margin-top: 2em; font-size: .9em; }
-    .csl-entry { padding-left: 2em; text-indent: -2em; margin: 0 0 .5em; text-align: left; }
-    .footnotes { font-size: .85em; border-top: 1px solid var(--rule); margin-top: 2em; }
-    .citation, .footnote-ref { white-space: nowrap; }
-    .pw-chapter { display: flex; justify-content: space-between; gap: 1em; font: .85em/1.4 system-ui, sans-serif; margin: 0 0 2em; }
-    .pw-chapter.next { margin: 3em 0 0; }
-    .pw-chapter a:only-child { margin-left: auto; }
-    @media (max-width: 26em) { .pw-chapter .words { display: none; } .pw-chapter a { font-size: 1.3em; } }
-    .pw-pull { position: fixed; left: 0; right: 0; z-index: 9; display: flex; flex-direction: column; align-items: center;
-      gap: 4px; pointer-events: none; font: .8em/1.3 system-ui, sans-serif; color: var(--muted); }
-    .pw-pull.down { bottom: 0; flex-direction: column-reverse; } .pw-pull.up { top: 0; }
-    .pw-pull i { display: block; height: 3px; align-self: stretch; background: var(--link); transform-origin: left; }
-    .pw-chapter.previous a:only-child[data-chapter] { margin-left: 0; }
-    .pw-chapter a { color: var(--muted); }
-    .pw-chapter a:hover { color: var(--link); }
-    /* the suggestions in the text itself (CriticMarkup, critic/view.rs) */
-    .critic-ins { color: var(--ins); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; }
-    .critic-del { color: var(--del); text-decoration: line-through; }
-    .critic-ins .citation, .critic-del .citation { white-space: normal; }
-    .critic-mark { background: rgba(255, 221, 0, 0.35); border-radius: 2px; }
-    .critic-note { font: italic .78em/1.3 system-ui, sans-serif; color: var(--muted); background: var(--code); border-radius: 3px;
-      padding: 0 .35em; margin: 0 .15em; text-align: left; }
-    .synced { background: rgba(255, 221, 0, 0.35); border-radius: 3px; transition: background 1.2s ease-out; }
-  `;
+  const SHEET = PAPER + PAGE;
 
   /** light or dark as the window is (`data-theme` of its root, Settings ▸ Appearance), else as the system is */
   let theme = $state(document.documentElement.dataset.theme ?? "");
+  /** the editor's text size (editor.ts `setEditorFont`), which the page's follows as Live Preview's does (paper.css) */
+  let editorSize = $state(document.documentElement.style.getPropertyValue("--editor-size"));
   $effect(() => {
-    const watch = new MutationObserver(() => (theme = document.documentElement.dataset.theme ?? ""));
-    watch.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    const watch = new MutationObserver(() => {
+      theme = document.documentElement.dataset.theme ?? "";
+      editorSize = document.documentElement.style.getPropertyValue("--editor-size");
+    });
+    watch.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "style"] });
     return () => watch.disconnect();
   });
   // No script of the document runs (its policy); the frame allows scripts only so that the page's own listeners on it
   // run (⌃-click and the menu to the source): WebKit runs no listener in a frame that has none.
   const POLICY = `<meta http-equiv="Content-Security-Policy" content="script-src 'none'; object-src 'none'">`;
-  const doc = $derived(`<!doctype html><html${theme ? ` data-theme="${theme}"` : ""}><meta charset="utf-8">${POLICY}<style>${SHEET}</style><body>${html}</body></html>`);
+  const doc = $derived(`<!doctype html><html${theme ? ` data-theme="${theme}"` : ""}${editorSize ? ` style="--editor-size: ${editorSize}"` : ""}><meta charset="utf-8">${POLICY}<style>${SHEET}</style><body>${html}</body></html>`);
 
   /** where `reveal` last scrolled the frame (as far as it could go): a scroll that ends there is not told
    *  (`onscrolled`), or a text the preview follows would be scrolled back to the block at the top of the frame,

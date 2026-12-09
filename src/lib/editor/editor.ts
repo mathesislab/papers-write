@@ -10,6 +10,8 @@ import {
   indentLess,
   indentMore,
   isolateHistory,
+  moveLineDown,
+  moveLineUp,
   redoSelection,
   undoSelection,
 } from "@codemirror/commands";
@@ -46,7 +48,7 @@ const style = HighlightStyle.define([
   { tag: tags.processingInstruction, color: "var(--muted)", fontWeight: "400" },
   { tag: tags.emphasis, fontStyle: "italic" },
   { tag: tags.strong, fontWeight: "650" },
-  { tag: tags.quote, color: "var(--md-quote)", fontStyle: "italic" },
+  { tag: tags.quote, color: "var(--md-quote)", fontStyle: "var(--md-quote-style, italic)" },
   { tag: tags.link, color: "var(--accent)" },
   { tag: tags.url, color: "var(--muted)" },
   { tag: tags.monospace, fontFamily: "ui-monospace, Menlo, monospace", fontSize: "0.92em" },
@@ -516,6 +518,9 @@ export function makeEditor(parent: HTMLElement, text: string, changed: (text: st
           ...(complete ? [{ key: "Tab", run: acceptCompletion }] : []),
           ...(mono ? [] : [{ key: "Tab", run: latexTab }]),
           { key: "Tab", run: tab, shift: indentLess },
+          // the lines moved up or down, as Sublime Text has it (⌥↑ ⌥↓ too, CodeMirror's own)
+          { key: "Ctrl-Shift-ArrowUp", run: moveLineUp },
+          { key: "Ctrl-Shift-ArrowDown", run: moveLineDown },
           ...defaultKeymap,
           ...historyKeys,
         ]),

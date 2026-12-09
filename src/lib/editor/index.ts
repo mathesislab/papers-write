@@ -24,6 +24,7 @@ export {
 } from "./editor";
 export * from "./lang/index.ts";
 export { difference } from "./difference";
+export { rendered, setRendered, type Rendered, type RenderedBlock } from "./rendered";
 export { citation, familyName, fullReference, initials, latex as latexCite, pandoc, splitName } from "./refs";
 export { languageOf, notProse, proseRanges, spelling } from "./spelling";
 export { currentHeading, headingTitle, outline, type Heading } from "./outline";

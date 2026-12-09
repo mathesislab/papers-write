@@ -32,7 +32,7 @@
   // it changes.
 
   import { readAloudItems, spokenOf } from "$lib/readAloud";
-  import { blockIndexAt, previewBlocks } from "$lib/previewBlocks";
+  import { blockIndexAt, pairBlocks, previewBlocks, previewParts } from "$lib/previewBlocks";
   import { slideCount } from "$lib/editor/slides";
   import { toggleComment } from "@codemirror/commands";
   import { selectNextOccurrence } from "@codemirror/search";
@@ -48,6 +48,7 @@
   import { getCurrentWebview } from "@tauri-apps/api/webview";
   import { part, popupReleased, ready } from "papers-write/project";
   import Preview from "$lib/Preview.svelte";
+  import PAGE from "$lib/preview.css?raw";
   import CommentBox from "$lib/CommentBox.svelte";
   import ReviewPanel from "$lib/ReviewPanel.svelte";
   import CriticPanel from "$lib/CriticPanel.svelte";
@@ -85,6 +86,7 @@
     keys,
     mac,
     type Mark,
+    setRendered,
   } from "papers-write/editor";
   import Build from "$lib/Build.svelte";
   import Exchange from "$lib/Exchange.svelte";
@@ -331,7 +333,7 @@
 
   function changed(text: string) {
     typed = text;
-    if (previewing || previewTab) later();
+    if (previewing || previewTab || rendering) later();
     session.reload(500);
     // the file is written half a second after the typing stops
     gitbar?.refresh(1500);
@@ -351,15 +353,48 @@
   let deck = $state<{ deck: "headings" | "rules"; first: number } | null>(null);
   /** One run at a time per window: a request while another runs supersedes it (the backend kills the old one). */
   async function refresh() {
-    if (!previewing && !previewTab) return;
+    if (!previewing && !previewTab && !rendering) return;
+    // the editor's text as it was sent (its own suggestions held in it, which the file's text has not)
+    const sent = editor?.view()?.state.doc.toString();
     try {
       const made = await invoke<{ html: string; error: string | null }>("preview", { text: current() });
       [html, said] = [made.html, made.error ?? ""];
+      giveRendered(sent, made.html);
       deck = markdown ? slideCount(current()) : null;
       void sendPreview();
     } catch (e) {
       if (String(e) !== "superseded") said = String(e);
     }
+  }
+
+  /** The HTML of a run of the preview, given to the editor block by block (paired by their words, `pairBlocks`: the
+   *  editor and pandoc may cut the text differently), when the text is still the one it was made of; a block not
+   *  paired shown as typed; the references and footnotes at the end drawn after the text. */
+  function giveRendered(sent: string | undefined, made: string) {
+    const view = editor?.view();
+    if (!rendering || !view || sent === undefined || view.state.doc.toString() !== sent) return;
+    const tree = ensureSyntaxTree(view.state, view.state.doc.length, 50);
+    if (!tree) return;
+    const { blocks, hidden } = previewParts(tree, view.state.doc);
+    const page = document.createElement("template");
+    page.innerHTML = made;
+    const elements = [...page.content.children];
+    let end = elements.length;
+    while (end > 0 && (elements[end - 1].id === "refs" || elements[end - 1].classList.contains("footnotes"))) end--;
+    const text = view.state.doc;
+    const pairs = pairBlocks(
+      blocks.map((b) => text.sliceString(b.from, b.to)),
+      elements.slice(0, end).map((e) => e.textContent ?? ""),
+    );
+    const given = blocks.flatMap((b, i) => {
+      const at = pairs[i];
+      return at === null ? [] : [{ from: b.from, to: b.to, html: elements[at].outerHTML }];
+    });
+    // what the preview does not show (a comment, the front matter): a word in its place, a click shows it as typed
+    for (const h of hidden) given.push({ from: h.from, to: h.to, html: `<p class="pw-hidden">${h.kind}</p>` });
+    given.sort((a, b) => a.from - b.from);
+    const tail = elements.slice(end).map((e) => e.outerHTML).join("");
+    view.dispatch({ effects: setRendered.of({ blocks: given, tail }) });
   }
 
   /** The blocks of the text as its preview shows them (previewBlocks.ts): the preview's blocks are matched to the
@@ -382,8 +417,15 @@
     const head = byView() ? view.lineBlockAtHeight(view.scrollDOM.scrollTop + TOP_MARGIN + 1).from : state.selection.main.head;
     const blocks = shownBlocks(view);
     if (!blocks) return;
-    block = Math.max(blockIndexAt(blocks, head), 0);
+    const index = Math.max(blockIndexAt(blocks, head), 0);
+    // the text scrolled to the block the preview shows (`followPreviewTab`): the preview not sent back to the block's
+    // start, away from where it is being scrolled
+    if (byView() && index === previewAt) return;
+    previewAt = -1;
+    block = index;
   }
+  /** the block the preview was scrolled to, which the text was then scrolled to (`followPreviewTab`) */
+  let previewAt = -1;
 
   /** A click in the preview: the text scrolled to the block clicked (the `index`th block pandoc shows, as `follow`
    *  counts them), its start a little below the top; the cursor stays where it is. */
@@ -407,6 +449,7 @@
     if (!view) return;
     const n = shownBlocks(view)?.[index];
     if (!n) return;
+    previewAt = index;
     view.dispatch({ effects: EditorView.scrollIntoView(n.from, { y: "start", yMargin: TOP_MARGIN }) });
     shownHeading = currentHeading(headings, n.from);
     void sendOutline();
@@ -774,8 +817,38 @@
    *  preview): a web address in the browser; a file, from this text's folder, opened (at its line, `#L35`, or its
    *  page, `#page=12`), at the words of its title near there when it has one. */
   function openLink(target: string, title: string | null = null) {
+    // a place of this text (`[see](#sampling)`): its heading, the cursor put there
+    if (target.startsWith("#")) return goToAnchor(decodeURIComponent(target.slice(1)));
     if (!path && !isAddress(target)) return say("Save the document first: its links are from its folder");
     followLink(path ?? "", { target, title }, say);
+  }
+
+  /** The heading of the text whose identifier is `id`: its own (`{#id}`), else the one pandoc makes of its title
+   *  (lower case, the marks and punctuation but `_ - .` left out, spaces as hyphens, from its first letter). */
+  function goToAnchor(id: string) {
+    const view = editor?.view();
+    if (!view) return;
+    const auto = (title: string) =>
+      title
+        .replace(/[*_`~]|\[[^\]]*\]\([^)]*\)/g, (m) => (m.startsWith("[") ? m.slice(1, m.indexOf("]")) : ""))
+        .toLowerCase()
+        .replace(/[^\p{L}\p{N}_\-.\s]/gu, "")
+        .trim()
+        .replace(/\s+/g, "-")
+        .replace(/^[^\p{L}]+/u, "");
+    const { doc } = view.state;
+    for (let n = 1; n <= doc.lines; n++) {
+      const line = doc.line(n);
+      const m = /^#{1,6}\s+(.*?)\s*(?:\{([^}]*)\})?\s*#*\s*$/.exec(line.text);
+      if (!m) continue;
+      const own = m[2]?.match(/(?:^|\s)#([^\s}]+)/)?.[1];
+      if (own === id || (!own && auto(m[1]) === id)) {
+        view.dispatch({ selection: { anchor: line.from }, effects: EditorView.scrollIntoView(line.from, { y: "start", yMargin: TOP_MARGIN }) });
+        view.focus();
+        return;
+      }
+    }
+    say(`No heading #${id} in this text`);
   }
 
   /** The lines Add Note Here started in this text, when it is the notes, put at its end. */
@@ -1131,14 +1204,20 @@
     }
   }
 
-  /** Add Comment…: the box beside the end of the selection. */
+  /** Add Comment…: the box beside the end of the selection (with none, the word at the cursor). */
   function comment() {
     const view = editor?.view();
     if (!view) return;
     const why = reviewer.cannotComment();
     if (why) return say(why);
+    // no selection: the word at the cursor (or the one just before it), selected, for the comment to be on
+    if (view.state.selection.main.empty) {
+      const head = view.state.selection.main.head;
+      const word = view.state.wordAt(head) ?? (head > 0 ? view.state.wordAt(head - 1) : null);
+      if (!word) return say("Put the cursor on a word, or select the text to comment on");
+      view.dispatch({ selection: { anchor: word.from, head: word.to } });
+    }
     const { from, to } = view.state.selection.main;
-    if (from === to) return say("Select the text to comment on");
     const at = view.coordsAtPos(to) ?? view.coordsAtPos(from);
     // the comment is on the file's text
     const file = editor?.fileSelection();
@@ -1246,6 +1325,11 @@
   let appearance = $state<Appearance>("system");
   /** the figures in the text rather than in tooltips (Settings ▸ Editor, View) */
   let inlineFigures = $state(false);
+  /** Live Preview of a Markdown text draws the preview's HTML in the editor (editor/rendered.ts), on with its figures */
+  const rendering = $derived(inlineFigures && markdown);
+  $effect(() => {
+    if (rendering) void refresh();
+  });
   let who = "";
   /** how often the colours were set: the text and the lists are drawn again with them */
   let coloured = $state(0);
@@ -1483,6 +1567,7 @@
         onsync={syncHere}
         oncontext={editorMenu}
         figures={inlineFigures && (markdown || latex) ? figureImage : undefined}
+        pageSheet={PAGE}
         {symbols}
         {completion}
         {hover}

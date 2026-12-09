@@ -634,13 +634,13 @@
   }
 
   /** A place of the file's text found elsewhere (from a PDF): the cursor at its start, the place marked till the user
-   *  types or moves. */
-  export function markFound(from: number, to: number, nearest = false) {
+   *  types or moves; scrolled to the middle of the view, or not (`scroll: "none"`, the app scrolls). */
+  export function markFound(from: number, to: number, scroll: "center" | "none" = "center") {
     if (!editor) return void (selecting = { from, to, mark: true });
     [from, to] = inEditor(from, to);
     const end = editor.state.doc.length;
     [from, to] = [Math.min(from, end), Math.min(to, end)];
-    editor.dispatch({ selection: { anchor: from }, effects: [EditorView.scrollIntoView(from, { y: nearest ? "nearest" : "center" }), showFound(from, to)] });
+    editor.dispatch({ selection: { anchor: from }, effects: [...(scroll === "center" ? [EditorView.scrollIntoView(from, { y: "center" })] : []), showFound(from, to)] });
     editor.focus();
   }
 

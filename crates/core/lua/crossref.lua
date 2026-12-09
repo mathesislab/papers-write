@@ -383,10 +383,33 @@ local function read_words(meta)
   end
 end
 
+-- `$$ x $$`, a blank line, then `{#eq:x}` at the start of the next paragraph (as some texts write it): the label
+-- taken back to the equation, as if written after it
+local function is_equation(el)
+  return el and ((el.t == "Math" and el.mathtype == "DisplayMath") or (el.t == "RawInline" and is_tex(el.format)))
+end
+local function attach_labels(blocks)
+  local i = 1
+  while i < #blocks do
+    local a, b = blocks[i], blocks[i + 1]
+    local first = b.t == "Para" and b.content[1]
+    if a.t == "Para" and is_equation(a.content[#a.content]) and first and first.t == "Str" and first.text:match("^{#eq:[^%s}]+}$") then
+      a.content:insert(pandoc.Space())
+      a.content:insert(first)
+      b.content:remove(1)
+      while #b.content > 0 and (b.content[1].t == "Space" or b.content[1].t == "SoftBreak") do b.content:remove(1) end
+      if #b.content == 0 then blocks:remove(i + 1) end
+    end
+    i = i + 1
+  end
+  return blocks
+end
+
 function Pandoc(doc)
   local ok, res = pcall(function()
     read_words(doc.meta)
     doc:walk({ Header = function(h) if kind_of(h.identifier) == "sec" then number_sections = true end end })
+    doc = doc:walk({ Blocks = attach_labels })
     local d = doc:walk(pass1)
     -- the table of the labels, when the app asks for it
     local hout = os.getenv("PAPERS_WRITE_HEADINGS_OUT")

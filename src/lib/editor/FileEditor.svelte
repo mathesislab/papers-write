@@ -38,6 +38,7 @@
   import { PREFS, historyOf, insertSymbol, makeEditor, replaceText, selectedWords, setPrefs, setRules, setSpelling, type EditorPrefs } from "./editor";
   import type { Completion, Diagnostics, HoverSources, Spelling } from "./types";
   import { recheck } from "./diagnostics";
+  import { rendered } from "./rendered";
   import { findBar, find as findIn, replaceEverywhere, type FindBar, type FindCommand, type ProjectQuery } from "./find";
   import { format as formatIn, type Format } from "./format";
   import { currentHeading, outline as outlineOf, type Heading } from "./outline";
@@ -55,7 +56,7 @@
   } from "./review/review";
   import { criticMarks, criticReview, decideAll, decideMark, marksHere } from "./review/criticMode";
   import { commentOn, type Mark } from "./review/critic";
-  import { livePreview } from "./livePreview";
+  import { latexFigures } from "./latexFigures";
   import type { ReviewHandlers, ReviewItem, ReviewMode, ReviewView } from "./review/types";
   import SymbolList from "./SymbolList.svelte";
   import { DEFAULTS, LATEX, merged } from "./symbols";
@@ -84,6 +85,7 @@
     critic,
     onmarks,
     figures,
+    pageSheet,
     onchange,
     status = $bindable("saved"),
     error = $bindable(""),
@@ -143,9 +145,12 @@
     critic?: { initials: string };
     /** the CriticMarkup marks of the text, told as they change (with `critic`) */
     onmarks?: (marks: Mark[]) => void;
-    /** with it, Live Preview: the text shown rendered but where the cursor is, the figures under their lines, their
-     *  images from it (a data URI, none: not found); the math and the citations rendered by `hover` */
+    /** with it, Live Preview: a LaTeX file's figures under their lines, their images from it (a data URI, none: not
+     *  found); a Markdown text as the app renders it, with `pageSheet` */
     figures?: (path: string) => Promise<string | null>;
+    /** with `figures`, Live Preview of a Markdown text as the app's preview renders it (rendered.ts): the stylesheet
+     *  of its page; the HTML of the blocks given by `setRendered` (`view()`) */
+    pageSheet?: string;
     /** the text after each change typed, and as the file is read */
     onchange?: (text: string) => void;
     /** whether what is shown is written; `error` says what failed */
@@ -318,7 +323,8 @@
   /** Live Preview, on with the images of the figures it is given (`figures`), and the source they were given with */
   const figuresSlot = new Compartment();
   let figured: typeof figures;
-  const previewOf = (image: typeof figures) => (image ? livePreview({ image, hover, latex }) : []);
+  // a LaTeX file: its figures under their lines; a Markdown text: its blocks as the app's preview renders them
+  const previewOf = (image: typeof figures) => (!image ? [] : latex ? latexFigures(image) : pageSheet ? rendered(pageSheet) : []);
   $effect(() => {
     const now = figures;
     if (!editor || now === figured) return;

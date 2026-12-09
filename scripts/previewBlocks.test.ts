@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { commonmarkLanguage } from "@codemirror/lang-markdown";
 import { Text } from "@codemirror/state";
 import { paperMarkdown } from "../src/lib/editor/lang/index.ts";
-import { blockIndexAt, previewBlocks } from "../src/lib/previewBlocks.ts";
+import { blockIndexAt, pairBlocks, previewBlocks } from "../src/lib/previewBlocks.ts";
 
 const parser = commonmarkLanguage.parser.configure(paperMarkdown);
 
@@ -53,4 +53,19 @@ test("the block of a place: the one it is in or after", () => {
   assert.equal(blockIndexAt(b, text.indexOf("A.")), 1);
   assert.equal(blockIndexAt(b, text.indexOf("<!--")), 1);
   assert.equal(blockIndexAt(b, text.indexOf("B.")), 2);
+});
+
+test("blocks paired by their words, where the two readings cut the text differently", () => {
+  const sources = ["# Introduction", "First paragraph about glaciers and ice.", "$$ x = y $$", "Second paragraph on oceans and salinity."];
+  // the preview has one more block (a paragraph the editor took for a comment), and the heading numbered
+  const shown = ["1 Introduction", "First paragraph about glaciers and ice.", "x=y", "A stray paragraph pandoc showed.", "Second paragraph on oceans and salinity."];
+  assert.deepEqual(pairBlocks(sources, shown), [0, 1, null, 4]);
+  // as many without words between two pairs: in order
+  assert.deepEqual(pairBlocks(["Glaciers are cold.", "$$a$$", "Oceans are deep."], ["Glaciers are cold.", "a", "Oceans are deep."]), [0, 1, 2]);
+});
+
+test("an equation's label alone in the paragraph after it is the equation's", () => {
+  assert.deepEqual(blocks("$$\na = b\n$$\n\n{#eq:x}\n\nText.\n"), ["$$\na = b\n$$\n\n{#eq:x}", "Text."]);
+  // with text after it, a paragraph of its own
+  assert.deepEqual(blocks("$$\na = b\n$$\n\n{#eq:x}\nwhere a.\n"), ["$$\na = b\n$$", "{#eq:x}\nwhere a."]);
 });

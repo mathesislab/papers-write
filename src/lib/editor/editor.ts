@@ -10,8 +10,6 @@ import {
   indentLess,
   indentMore,
   isolateHistory,
-  moveLineDown,
-  moveLineUp,
   redoSelection,
   undoSelection,
 } from "@codemirror/commands";
@@ -518,9 +516,6 @@ export function makeEditor(parent: HTMLElement, text: string, changed: (text: st
           ...(complete ? [{ key: "Tab", run: acceptCompletion }] : []),
           ...(mono ? [] : [{ key: "Tab", run: latexTab }]),
           { key: "Tab", run: tab, shift: indentLess },
-          // the lines moved up or down, as Sublime Text has it (⌥↑ ⌥↓ too, CodeMirror's own)
-          { key: "Ctrl-Shift-ArrowUp", run: moveLineUp },
-          { key: "Ctrl-Shift-ArrowDown", run: moveLineDown },
           ...defaultKeymap,
           ...historyKeys,
         ]),

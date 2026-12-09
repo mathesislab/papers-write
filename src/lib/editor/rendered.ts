@@ -55,12 +55,14 @@ function cacheOf(view: EditorView): Map<string, HTMLElement> {
 }
 
 class BlockWidget extends WidgetType {
-  constructor(
-    readonly html: string,
-    readonly css: string,
-    readonly tail = false,
-  ) {
+  readonly html: string;
+  readonly css: string;
+  readonly tail: boolean;
+  constructor(html: string, css: string, tail = false) {
     super();
+    this.html = html;
+    this.css = css;
+    this.tail = tail;
   }
   eq(other: BlockWidget) {
     return other.html === this.html && other.css === this.css;
@@ -158,13 +160,100 @@ function decorations(state: EditorState, css: string): DecorationSet {
   return Decoration.set(ranges, true);
 }
 
+/** Where in `source` the word `word` is whose words around are most like `before` and `after` (lower case): the
+ *  start of that word, plus `offset` within it; null when the word is not in `source`. */
+export function placeOf(source: string, word: string, before: string[], after: string[], offset = 0): number | null {
+  const words = (t: string) => t.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  let best: { at: number; score: number } | null = null;
+  for (const m of source.matchAll(new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, "gu"))) {
+    const i = m.index ?? 0;
+    const was = words(source.slice(Math.max(0, i - 120), i)).slice(-before.length || undefined);
+    const next = words(source.slice(i + word.length, i + word.length + 120)).slice(0, after.length);
+    const score = before.filter((w) => was.includes(w)).length + after.filter((w) => next.includes(w)).length;
+    if (!best || score > best.score) best = { at: i, score };
+  }
+  return best ? best.at + Math.min(offset, word.length) : null;
+}
+
+/** The text node and offset under the pointer in a block's shadow root, or null. */
+function caretIn(root: ShadowRoot, x: number, y: number): { node: Node; offset: number } | null {
+  const doc = root.ownerDocument as Document & {
+    caretPositionFromPoint?: (x: number, y: number, o?: { shadowRoots: ShadowRoot[] }) => { offsetNode: Node; offset: number } | null;
+  };
+  const p = doc.caretPositionFromPoint?.(x, y, { shadowRoots: [root] });
+  if (p && root.contains(p.offsetNode)) return { node: p.offsetNode, offset: p.offset };
+  const r = doc.caretRangeFromPoint?.(x, y);
+  if (r && root.contains(r.startContainer)) return { node: r.startContainer, offset: r.startOffset };
+  return null;
+}
+
+/** Whether the pointer is on a scroll bar of one of the elements it is over (`path`: the event's composed path). */
+function onScrollbar(path: EventTarget[], x: number, y: number): boolean {
+  for (const t of path) {
+    if (!(t instanceof Element) || t.classList.contains("cm-content")) break;
+    const r = t.getBoundingClientRect();
+    if (t.scrollWidth > t.clientWidth && y > r.top + t.clientTop + t.clientHeight) return true;
+    if (t.scrollHeight > t.clientHeight && x > r.left + t.clientLeft + t.clientWidth) return true;
+  }
+  return false;
+}
+
+/** Where a click is in the text: on a rendered block, the word clicked there (`placeOf` in the block's source, the
+ *  block's start when not found); elsewhere what CodeMirror finds under the pointer. */
+export function clickPos(view: EditorView, e: MouseEvent): number | null {
+  const path = e.composedPath();
+  const dom = path.find((t) => t instanceof HTMLElement && t.classList.contains("cm-rendered")) as HTMLElement | undefined;
+  if (!dom?.shadowRoot || dom.classList.contains("cm-rendered-tail")) return view.posAtCoords({ x: e.clientX, y: e.clientY });
+  const from = view.posAtDOM(dom);
+  const block = view.state.field(kept, false)?.blocks.find((b) => view.state.doc.lineAt(b.from).from === from);
+  const to = block ? view.state.doc.lineAt(block.to).to : view.state.doc.lineAt(from).to;
+  const at = caretIn(dom.shadowRoot, e.clientX, e.clientY);
+  if (!at || at.node.nodeType !== Node.TEXT_NODE) return from;
+  const text = at.node.textContent ?? "";
+  const isWord = (c: string) => /[\p{L}\p{N}]/u.test(c);
+  let [a, b] = [at.offset, at.offset];
+  while (a > 0 && isWord(text[a - 1])) a--;
+  while (b < text.length && isWord(text[b])) b++;
+  if (a === b) return from;
+  // the words around, in the block's whole text
+  const all = dom.shadowRoot.textContent ?? "";
+  const words = (t: string) => t.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  const start = all.indexOf(text);
+  const head = start >= 0 ? all.slice(0, start + a) : text.slice(0, a);
+  const tail = start >= 0 ? all.slice(start + b) : text.slice(b);
+  const place = placeOf(view.state.sliceDoc(from, to), text.slice(a, b), words(head).slice(-3), words(tail).slice(0, 3), at.offset - a);
+  return place == null ? from : from + place;
+}
+
+/** A click on a rendered block: the cursor put at the word clicked (CodeMirror's own would put it at the block's
+ *  end); on a scroll bar of the block, only the scroll. Shift extends the selection. ⌃/⌘-click is the app's. */
+const clicks = EditorView.domEventHandlers({
+  mousedown(e, view) {
+    if (e.button !== 0 || e.ctrlKey || e.metaKey || e.altKey) return false;
+    const path = e.composedPath();
+    if (!path.some((t) => t instanceof HTMLElement && t.classList.contains("cm-rendered") && !t.classList.contains("cm-rendered-tail"))) return false;
+    if (onScrollbar(path, e.clientX, e.clientY)) return true;
+    const pos = clickPos(view, e);
+    if (pos == null) return false;
+    e.preventDefault();
+    const anchor = e.shiftKey ? view.state.selection.main.anchor : pos;
+    view.dispatch({ selection: { anchor, head: pos }, userEvent: "select.pointer" });
+    view.focus();
+    return true;
+  },
+});
+
 /** The stylesheet of a block, after the page's: the block as wide as the editor's column, its first and last
  *  elements without the margin the blank lines around it already give. */
 const HOST = `
-:host { display: block; color: var(--fg); font: var(--paper-size, 16px)/var(--paper-line, 1.55) var(--paper-font, serif); hyphens: auto; overflow-wrap: break-word; cursor: text; }
+:host { display: block; white-space: normal; color: var(--fg); font: var(--paper-size, 16px)/var(--paper-line, 1.55) var(--paper-font, serif); hyphens: auto; overflow-wrap: break-word; cursor: text; }
 :host > :first-child { margin-top: 0; }
 :host > :last-child { margin-bottom: 0; }
-img { cursor: text; }
+img { cursor: text; max-width: 100%; }
+/* wide display math scrolled across in its own box, as tables are (preview.css); the block itself never */
+.math.display { display: block; max-width: 100%; overflow-x: auto; overflow-y: hidden; }
+:host { overflow-x: clip; }
 /* a block the page does not show (a comment, the front matter): its kind, small */
 .pw-hidden { display: inline-block; margin: 0; font: 0.75em/1.4 system-ui, sans-serif; color: var(--muted); border: 1px solid currentColor; border-radius: 4px; padding: 0 4px; opacity: 0.7; }
 `;
@@ -174,6 +263,7 @@ export function rendered(sheet: string): Extension {
   const css = sheet + HOST;
   return [
     kept,
+    clicks,
     EditorView.decorations.compute([kept, "selection"], (state) =>
       decorations(state, css),
     ),
@@ -215,7 +305,7 @@ export function rendered(sheet: string): Extension {
       ".cm-rendered": { marginInline: "18px" },
       // as wide as the column whatever it holds (a wide table or formula scrolls across in its place, rather than
       // widening every line)
-      ".cm-content > .cm-rendered": { contain: "inline-size", overflowX: "auto" },
+      ".cm-content > .cm-rendered": { contain: "inline-size" },
       ".cm-rendered-tail": { marginTop: "2em" },
     }),
   ];

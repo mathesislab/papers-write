@@ -38,7 +38,7 @@
   import { PREFS, historyOf, insertSymbol, makeEditor, replaceText, selectedWords, setPrefs, setRules, setSpelling, type EditorPrefs } from "./editor";
   import type { Completion, Diagnostics, HoverSources, Spelling } from "./types";
   import { recheck } from "./diagnostics";
-  import { rendered } from "./rendered";
+  import { clickPos, rendered } from "./rendered";
   import { findBar, find as findIn, replaceEverywhere, type FindBar, type FindCommand, type ProjectQuery } from "./find";
   import { format as formatIn, type Format } from "./format";
   import { currentHeading, outline as outlineOf, type Heading } from "./outline";
@@ -218,7 +218,8 @@
     EditorView.domEventHandlers({
       mousedown(e, view) {
         if (!onsync || e.button !== 0 || !(e.ctrlKey || e.metaKey) || e.altKey) return false;
-        const pos = view.posAtCoords({ x: e.clientX, y: e.clientY });
+        // on a rendered block (Live Preview), the word clicked there
+        const pos = clickPos(view, e);
         if (pos == null) return false;
         e.preventDefault();
         view.dispatch({ selection: { anchor: pos } });

@@ -32,6 +32,9 @@
     inTab = false,
     panes,
     slides = null,
+    free = false,
+    onscrolledTo,
+    onloaded,
   }: {
     html: string;
     error?: string;
@@ -59,6 +62,12 @@
     panes?: { mode: "side" | "tabs" | "auto"; onpanes: (mode: "side" | "tabs" | "auto") => void };
     /** the text a deck (slides.ts, `slideCount`): how its slides are counted, and the number of the first counted */
     slides?: { deck: "headings" | "rules"; first: number } | null;
+    /** scrolled by the page, with the text (`scrollToY`), not to `block` (but by Show in Preview) */
+    free?: boolean;
+    /** scrolled by hand: the top of what shows (px), told each frame */
+    onscrolledTo?: (top: number) => void;
+    /** a new page drawn in the frame */
+    onloaded?: () => void;
   } = $props();
 
   type Chapter = { path: string; title: string };
@@ -197,7 +206,9 @@
    *  which near the end, where the frame cannot go as far, is an earlier one */
   let revealedAt = -1;
   /** The frame scrolled so that the block is a little below its top. */
-  function reveal() {
+  function reveal(force = false) {
+    // scrolled by the page (`free`), with the text: not to the block, but when asked (Show in Preview)
+    if (free && !force) return;
     const body = frame?.contentDocument?.body;
     const win = frame?.contentWindow;
     if (!body || !win) return;
@@ -214,20 +225,88 @@
     reveal();
   });
 
+  /** Where the blocks of the frame begin (px from its top), in order: for the page to match them to the text's. */
+  export function tops(): number[] {
+    const body = frame?.contentDocument?.body;
+    return body ? blocks(body).map((el) => el.offsetTop) : [];
+  }
+
+  /** The frame's scroll: the top of what shows, its height, and the height of the whole page (px). */
+  export function scrollState(): { top: number; height: number; total: number } | null {
+    const win = frame?.contentWindow;
+    const body = frame?.contentDocument?.body;
+    return win && body ? { top: win.scrollY, height: win.innerHeight, total: body.scrollHeight } : null;
+  }
+
+  /** The frame scrolled to `top` by the page (not told back, `onscrolledTo`). */
+  export function scrollToY(top: number) {
+    const win = frame?.contentWindow;
+    const body = frame?.contentDocument?.body;
+    if (!win || !body) return;
+    const to = Math.round(Math.max(0, Math.min(top, body.scrollHeight - win.innerHeight)));
+    if (Math.abs(to - win.scrollY) < 1) return;
+    revealedAt = to;
+    win.scrollTo({ top: to });
+  }
+
   /** The block the cursor is in brought into view and marked a moment (Show in Preview). */
   /** The keys to the preview (its side was the one worked in). */
   export function focus() {
     frame?.contentWindow?.focus();
   }
 
-  export function flash() {
-    reveal();
+  export function flash(at?: Place | null) {
+    reveal(true);
     const body = frame?.contentDocument?.body;
     const all = body ? blocks(body) : [];
     const el = all[Math.min(block, all.length - 1)];
     if (!el) return;
-    el.classList.add("synced");
-    setTimeout(() => el.classList.remove("synced"), 1400);
+    // the word of the text's cursor in its block, lit; else the block
+    const mark = at?.word ? markWord(el, at) : null;
+    const lit = mark ?? el;
+    if (mark) mark.scrollIntoView({ block: "nearest" });
+    lit.classList.add("synced");
+    setTimeout(() => {
+      lit.classList.remove("synced");
+      // the mark taken out after its light has faded, its text left in its place
+      if (mark) setTimeout(() => mark.replaceWith(...mark.childNodes), 1300);
+    }, 1400);
+  }
+
+  /** A word of the text and the words before and after it there (`flash`). */
+  type Place = { word: string; before: string[]; after: string[] };
+
+  /** The place of `at.word` in the block `el` whose words around are most like `at`'s: wrapped in a span, returned;
+   *  null when the word is not in the block (or across elements there). */
+  function markWord(el: HTMLElement, at: Place): HTMLElement | null {
+    const doc = el.ownerDocument;
+    const walker = doc.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    const nodes: { node: Text; start: number }[] = [];
+    let text = "";
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      nodes.push({ node: n as Text, start: text.length });
+      text += n.textContent ?? "";
+    }
+    const words = (t: string) => t.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+    const escaped = at.word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    let best: { at: number; score: number } | null = null;
+    for (const m of text.matchAll(new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, "gu"))) {
+      const i = m.index ?? 0;
+      const before = words(text.slice(Math.max(0, i - 80), i)).slice(-at.before.length);
+      const after = words(text.slice(i + at.word.length, i + at.word.length + 80)).slice(0, at.after.length);
+      const score = at.before.filter((w) => before.includes(w.toLowerCase())).length + at.after.filter((w) => after.includes(w.toLowerCase())).length;
+      if (!best || score > best.score) best = { at: i, score };
+    }
+    if (!best) return null;
+    const end = best.at + at.word.length;
+    const holder = nodes.findLast((n) => n.start <= best.at);
+    if (!holder || end > holder.start + (holder.node.textContent?.length ?? 0)) return null;
+    const range = doc.createRange();
+    range.setStart(holder.node, best.at - holder.start);
+    range.setEnd(holder.node, end - holder.start);
+    const mark = doc.createElement("span");
+    range.surroundContents(mark);
+    return mark;
   }
 
   /** What was clicked in the frame: the text of its block (a paragraph, an item, a heading, a caption) and the word. */
@@ -358,9 +437,16 @@
     let atTop = -1;
     let pending = 0;
     frame?.contentWindow?.addEventListener("scroll", () => {
-      if (!onscrolled || pending) return;
+      if ((!onscrolled && !onscrolledTo) || pending) return;
       pending = requestAnimationFrame(() => {
         pending = 0;
+        // scrolled by hand, its place told at once (the page's own scroll, `scrollToY`, not)
+        if (onscrolledTo) {
+          const y = frame?.contentWindow?.scrollY ?? 0;
+          if (Math.abs(y - revealedAt) <= 1) return;
+          revealedAt = -1;
+          return onscrolledTo(y);
+        }
         // the margin a block is shown at (`block`: 48 px below the top), and the text's (+page: TOP_MARGIN): a block
         // put at the top is the one told, or the preview and a text following each other would creep upwards
         const top = (frame?.contentWindow?.scrollY ?? 0) + 49;
@@ -477,6 +563,7 @@
       });
     }
     reveal();
+    onloaded?.();
   }
 </script>
 

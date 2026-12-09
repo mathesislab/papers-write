@@ -23,6 +23,7 @@
     block = 0,
     onsource,
     onblock,
+    onplace,
     onpdf,
     previous = null,
     next = null,
@@ -44,6 +45,9 @@
     /** a click in the preview (not a selection): the index of the top-level block clicked, for the text to scroll
      *  to it */
     onblock?: (index: number) => void;
+    /** a plain click: the word clicked, as `onsource` has it, to be shown in the text without leaving the preview's
+     *  place (in place of `onblock`) */
+    onplace?: (text: string, word: string, around: { before: string[]; after: string[] }) => void;
     /** Show in PDF, in the menu: the place clicked found in the text, then shown in the PDF (the block, the word) */
     onpdf?: (text: string, word: string, around: { before: string[]; after: string[] }) => void;
     /** the chapters before and after this one in its document (`chapter_neighbours`), linked at the top and the end */
@@ -501,6 +505,9 @@
           if (e.target instanceof (doc.defaultView?.HTMLImageElement ?? HTMLImageElement)) (e.target as HTMLElement).classList.toggle("pw-wide");
           let el = e.target as Element | null;
           while (el && el.parentElement && el.parentElement !== doc.body) el = el.parentElement;
+          // the word clicked found in the text, by the words around it (`onplace`); else its block, by its index
+          const at = onplace ? clicked(e) : null;
+          if (at) return onplace?.(at.text, at.word, at.around);
           const index = el && el.parentElement === doc.body ? blocks(doc.body).indexOf(el as HTMLElement) : -1;
           if (index >= 0) onblock?.(index);
           return;

@@ -53,6 +53,31 @@ export function cellLabels(tree: Tree, text: string): CellLabel[] {
   });
   return found;
 }
+
+/** The labels a figure has without one written (`![A](/images/sat-ano.png)` alone in its paragraph, which pandoc
+ *  makes a figure, with no `{#fig:…}`): `fig:` and the image's file name without its extension (fig:sat-ano), as
+ *  texmark and the preview's filter (crossref.lua) label it. Where it is: the image's path. */
+export function figureLabels(tree: Tree, text: string): CellLabel[] {
+  const found: CellLabel[] = [];
+  tree.iterate({
+    enter(n) {
+      if (n.name !== "Paragraph") return;
+      const image = n.node.firstChild;
+      if (image?.name !== "Image" || text.slice(n.from, image.from).trim()) return false;
+      const after = image.nextSibling;
+      // the paragraph is the image, with its attributes at most
+      if (after && (after.name !== "Attributes" || after.nextSibling || text.slice(image.to, after.from).trim())) return false;
+      if (!after && text.slice(image.to, n.to).trim()) return false;
+      if (after?.getChild("LabelName")) return false;
+      const url = image.getChild("URL");
+      const name = url && /([^/]+?)(?:\.[^./]*)?$/.exec(text.slice(url.from, url.to))?.[1];
+      if (name) found.push({ key: `fig:${name}`, from: url.from, to: url.to });
+      return false;
+    },
+  });
+  return found;
+}
+
 const WORD = /[\p{L}\p{N}_]/u;
 
 const keyNode = (key: string) => (REF.test(key) ? "CrossRefKey" : "CitationKey");

@@ -1,0 +1,41 @@
+/* The look of the preview's page, light and dark: the preview's frame (Preview.svelte, its sheet) and Live Preview in
+   the editor (rendered.ts) both take it from here, so that the two show the text alike. */
+
+:root {
+  --paper-bg: #fdfdfd;
+  --paper-fg: #1d1d1f;
+  --paper-muted: #6e6e73;
+  --paper-rule: #888;
+  --paper-code: rgba(0, 0, 0, 0.05);
+  --paper-link: #2f6fde;
+  --paper-ins: #1a7f37;
+  --paper-del: #cf222e;
+  --paper-font: "Iowan Old Style", "Palatino", "Charter", Georgia, serif;
+  /* 16px at the editor's size by default (13.5px), and with it (Settings, A− A+) */
+  --paper-size: calc(var(--editor-size, 13.5px) * 16 / 13.5);
+  --paper-line: 1.55;
+  /* the headings' sizes, of the text's */
+  --paper-h1: 1.6em;
+  --paper-h2: 1.3em;
+  --paper-h3: 1.1em;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper-bg: #1e1e20;
+    --paper-fg: #e8e8ea;
+    --paper-muted: #9a9aa0;
+    --paper-code: rgba(255, 255, 255, 0.08);
+    --paper-link: #7ea6f5;
+    --paper-ins: #56d364;
+    --paper-del: #ff7b72;
+  }
+}
+:root[data-theme="dark"] {
+  --paper-bg: #1e1e20;
+  --paper-fg: #e8e8ea;
+  --paper-muted: #9a9aa0;
+  --paper-code: rgba(255, 255, 255, 0.08);
+  --paper-link: #7ea6f5;
+  --paper-ins: #56d364;
+  --paper-del: #ff7b72;
+}

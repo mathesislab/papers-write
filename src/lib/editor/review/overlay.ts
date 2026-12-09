@@ -347,7 +347,8 @@ const clicks = EditorView.domEventHandlers({
 });
 
 const colourRules = Object.fromEntries(
-  COLOURS.map((c, i) => [`.cm-review-c${i + 1}`, { "--review-color": `var(--review-${i + 1}, ${c})` }]),
+  // the author's colour, which `--review-color` is unless a view says otherwise (Live Preview: the preview's green and red)
+  COLOURS.map((c, i) => [`.cm-review-c${i + 1}`, { "--review-author": `var(--review-${i + 1}, ${c})`, "--review-color": "var(--review-author)" }]),
 );
 
 export const theme = EditorView.baseTheme({

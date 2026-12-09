@@ -1,14 +1,11 @@
 // Slides: a Markdown text whose front matter makes it a deck, its slides counted as the tool that shows them counts
 // them. Quarto and pandoc (`format: revealjs`, `beamer`, `pptx`): the title slide first when the front matter has a
 // title, then a slide at each heading of level 1 or 2, and at each horizontal rule (`---`) that is not right before
-// such a heading. Marp (`marp: true`): a slide from the start, and one at each horizontal rule. In Live Preview
-// (`slideNumbers`, part of it), the line each slide starts on has a rule above it and the slide's number at the
-// column's right edge; the preview numbers its slides alike (Preview.svelte, from `slideCount`). The text as typed
-// (Live Preview off) has neither.
+// such a heading. Marp (`marp: true`): a slide from the start, and one at each horizontal rule. The preview numbers
+// its slides so (Preview.svelte, from `slideCount`).
 
-import { RangeSetBuilder, type EditorState, type Extension } from "@codemirror/state";
+import type { EditorState } from "@codemirror/state";
 import { syntaxTree } from "@codemirror/language";
-import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from "@codemirror/view";
 
 /** The front matter of `text` (between its first `---` line and the next), or "". */
 export function frontMatter(text: string): string {
@@ -82,79 +79,6 @@ function headingNext(state: EditorState, at: number): boolean {
   return false;
 }
 
-/** The number of a slide, at the right of its first line (the line placed: `.cm-lp-slide`). */
-class SlideNumber extends WidgetType {
-  readonly number: number;
-  constructor(number: number) {
-    super();
-    this.number = number;
-  }
-  eq(other: SlideNumber) {
-    return other.number === this.number;
-  }
-  toDOM() {
-    const dom = document.createElement("span");
-    dom.className = "cm-slide-number";
-    dom.textContent = String(this.number);
-    dom.title = `Slide ${this.number}`;
-    return dom;
-  }
-  ignoreEvent() {
-    return false;
-  }
-}
-
-function numbers(view: EditorView): DecorationSet {
-  const builder = new RangeSetBuilder<Decoration>();
-  for (const slide of slidesOf(view.state)) {
-    const at = view.state.doc.lineAt(slide.from).from;
-    builder.add(at, at, Decoration.line({ class: "cm-lp-slide" }));
-    builder.add(at, at, Decoration.widget({ widget: new SlideNumber(slide.number), side: -1 }));
-  }
-  return builder.finish();
-}
-
-/** A deck's slides in Live Preview: a rule above the line each starts on, its number at the column's right edge. */
-export function slideNumbers(): Extension {
-  return [
-    ViewPlugin.fromClass(
-      class {
-        decorations: DecorationSet;
-        constructor(view: EditorView) {
-          this.decorations = numbers(view);
-        }
-        update(u: ViewUpdate) {
-          if (u.docChanged || syntaxTree(u.state) !== syntaxTree(u.startState)) this.decorations = numbers(u.view);
-        }
-      },
-      { decorations: (v) => v.decorations },
-    ),
-    EditorView.baseTheme({
-      // the rule across the column (the line's text box), above the line
-      ".cm-line.cm-lp-slide": {
-        position: "relative",
-        paddingTop: "14px",
-        backgroundImage: "linear-gradient(var(--muted), var(--muted))",
-        backgroundRepeat: "no-repeat",
-        backgroundOrigin: "content-box",
-        backgroundSize: "100% 1px",
-        backgroundPosition: "0 -8px",
-      },
-      // at the right of the line, under the rule (`--line-room`: the lines' room beside the column, editor.ts)
-      ".cm-slide-number": {
-        position: "absolute",
-        top: "14px",
-        right: "var(--line-room, 18px)",
-        font: "600 11px/1 system-ui, sans-serif",
-        color: "var(--muted)",
-        border: "1px solid currentColor",
-        borderRadius: "3px",
-        padding: "2px 4px",
-        whiteSpace: "nowrap",
-      },
-    }),
-  ];
-}
 
 /** A keyword of Marp's in an image's alt text (`![bg left:40% w:300](a.png)`): its size, background, filters. */
 const MARP_KEYWORD =

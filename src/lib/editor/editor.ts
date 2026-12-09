@@ -46,7 +46,7 @@ const style = HighlightStyle.define([
   { tag: tags.processingInstruction, color: "var(--muted)", fontWeight: "400" },
   { tag: tags.emphasis, fontStyle: "italic" },
   { tag: tags.strong, fontWeight: "650" },
-  { tag: tags.quote, color: "var(--md-quote)", fontStyle: "italic" },
+  { tag: tags.quote, color: "var(--md-quote)", fontStyle: "var(--md-quote-style, italic)" },
   { tag: tags.link, color: "var(--accent)" },
   { tag: tags.url, color: "var(--muted)" },
   { tag: tags.monospace, fontFamily: "ui-monospace, Menlo, monospace", fontSize: "0.92em" },

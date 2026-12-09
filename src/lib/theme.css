@@ -1,5 +1,7 @@
 /* The colours of the window, light and dark (as papers-review's). */
 
+@import "./paper.css";
+
 :root {
   --bg: #f6f6f8;
   --fg: #1d1d1f;

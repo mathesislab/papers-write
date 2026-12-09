@@ -3,7 +3,7 @@
 
 import type { syntaxTree } from "@codemirror/language";
 import { MATH_NAMES, TEXT_NAMES, TEX_NAMES, type LatexName } from "./lang/latex-names.ts";
-import { REF_KINDS, cellLabels } from "./lang/cite.ts";
+import { REF_KINDS, cellLabels, figureLabels } from "./lang/cite.ts";
 
 type Tree = ReturnType<typeof syntaxTree>;
 
@@ -104,7 +104,7 @@ export function contextAt(tree: Tree, pos: number, before: string, code = false)
 
 /** The labels defined in the text (`{#fig:x}`, `\label{x}`, a code cell's `#| label: fig-x`), in order, each once. */
 export function labelsOf(tree: Tree, text: string): string[] {
-  const found: { key: string; from: number }[] = cellLabels(tree, text);
+  const found: { key: string; from: number }[] = [...cellLabels(tree, text), ...figureLabels(tree, text)];
   tree.iterate({
     enter(n) {
       if (n.name === "LabelName") found.push({ key: text.slice(n.from, n.to), from: n.from });

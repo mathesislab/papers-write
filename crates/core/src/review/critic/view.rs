@@ -6,6 +6,10 @@
 //! and `critic-note` (a comment). A span is a line at most: a mark over several lines is a span on each, the marker
 //! of a heading, a list item or a quote at the start of a line left before it, so the blocks stay what they are.
 //! Code (fenced blocks, inline code) is left as it is, and so is a mark that is not closed.
+//!
+//! In math (`$…$`, `$$…$$`) no span can be: pandoc would read none of the math. A mark there is drawn as the math
+//! allows, its suggestion accepted, what it inserts underlined (pandoc's math has no colour and no strike); a comment
+//! is left out.
 
 use serde::{Deserialize, Serialize};
 
@@ -31,6 +35,8 @@ pub fn shown(text: &str, how: Shown) -> String {
     }
     let mut out = String::with_capacity(text.len() + text.len() / 8);
     let mut fence: Option<String> = None;
+    // in math: `$` or `$$`, the mark that ends it
+    let mut math: Option<&str> = None;
     let mut i = 0;
     while i < text.len() {
         let line_start = i == 0 || text.as_bytes()[i - 1] == b'\n';
@@ -56,7 +62,35 @@ pub fn shown(text: &str, how: Shown) -> String {
             }
         }
         let c = text[i..].chars().next().unwrap();
-        if c == '`' {
+        // an escaped character (`\$`): as it is
+        if c == '\\'
+            && let Some(next) = text[i + 1..].chars().next()
+        {
+            out.push(c);
+            out.push(next);
+            i += 1 + next.len_utf8();
+            continue;
+        }
+        if c == '$' {
+            let double = text[i..].starts_with("$$");
+            match math {
+                Some("$$") if double => math = None,
+                Some("$") => math = None,
+                None if double => math = Some("$$"),
+                // `$` opens math before a character that is no space, as pandoc reads it
+                None if text[i + 1..].chars().next().is_some_and(|n| !n.is_whitespace()) => math = Some("$"),
+                _ => {}
+            }
+            let len = if double && math != Some("$") { 2 } else { 1 };
+            out.push_str(&text[i..i + len]);
+            i += len;
+            continue;
+        }
+        if c == '\n' && math == Some("$") {
+            // inline math ends with its line at the latest
+            math = None;
+        }
+        if c == '`' && math.is_none() {
             // inline code: up to the same run of backticks
             let run = text[i..].len() - text[i..].trim_start_matches('`').len();
             let after = i + run;
@@ -74,6 +108,11 @@ pub fn shown(text: &str, how: Shown) -> String {
             let body = &text[i + open.len()..i + open.len() + len];
             let at_line_start = line_start;
             let end = i + open.len() + len + close.len();
+            if math.is_some() && how == Shown::Marked {
+                in_math(&mut out, open, body);
+                i = end;
+                continue;
+            }
             match (open, how) {
                 ("{++", Shown::Marked) => wrap(&mut out, body, "critic-ins", at_line_start),
                 ("{++", Shown::Accepted) | ("{--", Shown::Original) | ("{==", Shown::Accepted | Shown::Original) => {
@@ -103,6 +142,26 @@ pub fn shown(text: &str, how: Shown) -> String {
         i += c.len_utf8();
     }
     out
+}
+
+/// A mark in math, drawn: its suggestion accepted, what it inserts underlined; a comment left out.
+fn in_math(out: &mut String, open: &str, body: &str) {
+    let underlined = |out: &mut String, t: &str| {
+        if !t.trim().is_empty() {
+            out.push_str("\\underline{");
+            out.push_str(t);
+            out.push('}');
+        }
+    };
+    match open {
+        "{++" => underlined(out, body),
+        "{~~" => match body.split_once("~>") {
+            Some((_, new)) => underlined(out, new),
+            None => out.push_str(body),
+        },
+        "{==" => out.push_str(body),
+        _ => {}
+    }
 }
 
 /// `body` in spans of `class`, one a line; `at_line_start`: its first line begins a line of the text.
@@ -183,6 +242,16 @@ mod tests {
         );
         // mid-line, a `#` is text
         assert_eq!(shown("a {++# b++}", Shown::Marked), "a <span class=\"critic-ins\"># b</span>");
+    }
+
+    #[test]
+    fn marks_in_math_accepted_and_underlined() {
+        let t = "$$\na = {~~b~>c~~} + {++d++}{--e--}{>>why<<}\n$$ and $x{++y++}$ cost \\$5 {++z++}";
+        assert_eq!(
+            shown(t, Shown::Marked),
+            "$$\na = \\underline{c} + \\underline{d}\n$$ and $x\\underline{y}$ cost \\$5 <span class=\"critic-ins\">z</span>"
+        );
+        assert_eq!(shown(t, Shown::Accepted), "$$\na = c + d\n$$ and $xy$ cost \\$5 z");
     }
 
     #[test]

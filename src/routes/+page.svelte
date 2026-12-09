@@ -34,7 +34,7 @@
   import { readAloudItems, spokenOf } from "$lib/readAloud";
   import { blockIndexAt, pairBlocks, previewBlocks, previewParts } from "$lib/previewBlocks";
   import { slideCount } from "$lib/editor/slides";
-  import { toggleComment } from "@codemirror/commands";
+  import { moveLineDown, moveLineUp, toggleComment } from "@codemirror/commands";
   import { selectNextOccurrence } from "@codemirror/search";
   import GoToFile from "$lib/GoToFile.svelte";
   import { invoke } from "@tauri-apps/api/core";
@@ -42,7 +42,7 @@
   import { CheckMenuItem, Menu, MenuItem, PredefinedMenuItem } from "@tauri-apps/api/menu";
   import { LogicalPosition } from "@tauri-apps/api/dpi";
   import { onMount, untrack } from "svelte";
-  import { EditorView } from "@codemirror/view";
+  import { EditorView, keymap } from "@codemirror/view";
   import { EditorState } from "@codemirror/state";
   import { ensureSyntaxTree } from "@codemirror/language";
   import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -466,6 +466,13 @@
     if (previewTab) void sendOutline();
   });
 
+  /** The lines moved up or down with Ctrl+Shift+Up/Down, as Sublime Text has it (Alt+Up/Down too, CodeMirror's own):
+   *  Papers Write's, not the shared editor's */
+  const moveLines = keymap.of([
+    { key: "Ctrl-Shift-ArrowUp", run: moveLineUp },
+    { key: "Ctrl-Shift-ArrowDown", run: moveLineDown },
+  ]);
+
   /** The cursor's moves, told a moment later. */
   const cursor = EditorView.updateListener.of((u) => {
     // where the text is read, kept (the view moved, or the cursor)
@@ -479,10 +486,98 @@
   const scrolled = EditorView.domEventObservers({
     scroll() {
       if (!byView()) return;
+      // beside the text: the preview moved with it, each frame
+      if (scrollsWith()) {
+        const top = editor?.view()?.scrollDOM.scrollTop ?? 0;
+        // the text's own scroll by the preview (`textFollows`): not sent back
+        if (Math.abs(top - textSetTo) <= 1) return;
+        textSetTo = -1;
+        if (!syncing) syncing = requestAnimationFrame(() => ((syncing = 0), previewFollows()));
+        return;
+      }
       clearTimeout(following);
       following = setTimeout(follow, 150);
     },
   });
+
+  /** The preview beside the text, following the view: the two scrolled together, place for place (`previewFollows`,
+   *  `textFollows`), not block by block. */
+  const scrollsWith = () => previewing && !previewTab && follows === "view" && markdown;
+  let syncing = 0;
+  /** the text's scroll set by the preview's, not told back */
+  let textSetTo = -1;
+
+  /** The places of the text and of the preview that show the same thing, in px from the top of each (text, preview),
+   *  in order: the starts of the blocks (the `i`th of the text's, the `i`th of the preview's), the two tops and the
+   *  two ends; a pair out of order left out. */
+  function anchors(view: EditorView): { text: number[]; shown: number[] } | null {
+    const tops = previewPane?.tops();
+    const at = previewPane?.scrollState();
+    const blocks = shownBlocks(view);
+    if (!tops || !at || !blocks) return null;
+    const pad = textPad(view);
+    const text = [0];
+    const shown = [0];
+    for (let i = 0; i < Math.min(blocks.length, tops.length); i++) {
+      const t = view.lineBlockAt(blocks[i].from).top + pad;
+      if (t > text[text.length - 1] && tops[i] > shown[shown.length - 1]) {
+        text.push(t);
+        shown.push(tops[i]);
+      }
+    }
+    const end = view.scrollDOM.scrollHeight;
+    if (end > text[text.length - 1] && at.total > shown[shown.length - 1]) {
+      text.push(end);
+      shown.push(at.total);
+    }
+    return { text, shown };
+  }
+  /** what is above the text's first line in its scroller (px) */
+  const textPad = (view: EditorView) => view.documentTop - view.scrollDOM.getBoundingClientRect().top + view.scrollDOM.scrollTop;
+
+  /** `y` on the scale `from`, on the scale `to` (each in order): between the two places around it, as far between. */
+  function across(y: number, from: number[], to: number[]): number {
+    let i = 1;
+    while (i < from.length - 1 && from[i] < y) i++;
+    const [a, b] = [from[i - 1], from[i]];
+    const k = b > a ? Math.min(1, Math.max(0, (y - a) / (b - a))) : 0;
+    return to[i - 1] + k * (to[i] - to[i - 1]);
+  }
+
+  /** Where on the screen the two are matched, as a share of the height: the cursor's line where it shows, else the
+   *  top (the cursor above what shows) or the bottom (below it). */
+  function matchedAt(view: EditorView): number {
+    const height = view.scrollDOM.clientHeight || 1;
+    const y = view.lineBlockAt(view.state.selection.main.head).top + textPad(view) - view.scrollDOM.scrollTop;
+    return Math.min(1, Math.max(0, y / height));
+  }
+
+  /** The preview scrolled to the text's place. */
+  function previewFollows() {
+    const view = editor?.view();
+    const at = previewPane?.scrollState();
+    if (!view || !at || !scrollsWith()) return;
+    const map = anchors(view);
+    if (!map) return;
+    const share = matchedAt(view);
+    const y = view.scrollDOM.scrollTop + share * view.scrollDOM.clientHeight;
+    previewPane?.scrollToY(across(y, map.text, map.shown) - share * at.height);
+  }
+
+  /** The text scrolled to the preview's place (scrolled by hand, its top `top`), the cursor left where it is. */
+  function textFollows(top: number) {
+    const view = editor?.view();
+    const at = previewPane?.scrollState();
+    if (!view || !at) return;
+    const map = anchors(view);
+    if (!map) return;
+    const share = matchedAt(view);
+    const y = across(top + share * at.height, map.shown, map.text) - share * view.scrollDOM.clientHeight;
+    const to = Math.round(Math.max(0, Math.min(y, view.scrollDOM.scrollHeight - view.scrollDOM.clientHeight)));
+    if (Math.abs(to - view.scrollDOM.scrollTop) < 1) return;
+    textSetTo = to;
+    view.scrollDOM.scrollTop = to;
+  }
 
   /** The pane beside a file (the preview, the PDF, or none), kept per file for when it opens again (localStorage: the
    *  pages share it). */
@@ -882,9 +977,10 @@
   /** Show in Preview: the preview shown (in place of the PDF), scrolled to the cursor's block, which flashes. */
   async function showInPreview() {
     if (!markdown) return;
+    const at = cursorWord();
     if (inTabs) {
       await openPreviewTab();
-      void invoke("relay", { to: previewTab, event: "preview-flash", payload: null }).catch(() => {});
+      void invoke("relay", { to: previewTab, event: "preview-flash", payload: at }).catch(() => {});
       return;
     }
     if (!previewing) {
@@ -893,7 +989,23 @@
       await new Promise((r) => setTimeout(r, 600));
     }
     follow();
-    queueMicrotask(() => previewPane?.flash());
+    queueMicrotask(() => previewPane?.flash(at));
+  }
+
+  /** The word at the text's cursor, and the three words before and after it, for the preview to find it (`flash`). */
+  function cursorWord(): { word: string; before: string[]; after: string[] } | null {
+    const view = editor?.view();
+    if (!view) return null;
+    const { state } = view;
+    const head = state.selection.main.head;
+    const range = state.wordAt(head) ?? (head > 0 ? state.wordAt(head - 1) : null);
+    if (!range) return null;
+    const words = (t: string) => t.match(/[\p{L}\p{N}]+/gu) ?? [];
+    return {
+      word: state.sliceDoc(range.from, range.to),
+      before: words(state.sliceDoc(Math.max(0, range.from - 80), range.from)).slice(-3),
+      after: words(state.sliceDoc(range.to, range.to + 80)).slice(0, 3),
+    };
   }
 
   /** What Read Aloud reads in the text: the selection, else the paragraph of the cursor (between empty lines). */
@@ -1575,7 +1687,7 @@
         spelling={spelling ? speller : undefined}
         onoutline={markdown || latex ? (h, i) => ([headings, here] = [h, i]) : undefined}
         autofocus
-        extensions={[cursor, scrolled]}
+        extensions={[cursor, scrolled, moveLines]}
         review={inText ? undefined : session.handlers}
         critic={inText ? { initials } : undefined}
         onmarks={(m) => (marks = m)}
@@ -1592,7 +1704,7 @@
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div class="split" onpointerdown={drag}></div>
     <div class="pane" style:width={width ? `${width * 100}%` : "45%"} onfocusin={() => setActive(true)}>
-      <Preview bind:this={previewPane} {html} error={said} {block} onscrolled={follows === "view" ? followPreviewTab : undefined} onsource={previewToSource} onblock={scrollToBlock} onpdf={path ? previewToPdf : undefined} previous={chapters.previous} next={chapters.next} onchapter={(file, atEnd) => openChapter(file, false, atEnd)} onlink={openLink} panes={{ mode: panesMode, onpanes: setPanes }} slides={deck} />
+      <Preview bind:this={previewPane} {html} error={said} {block} onscrolled={follows === "view" && !scrollsWith() ? followPreviewTab : undefined} free={scrollsWith()} onscrolledTo={scrollsWith() ? textFollows : undefined} onloaded={() => scrollsWith() && previewFollows()} onsource={previewToSource} onblock={scrollToBlock} onpdf={path ? previewToPdf : undefined} previous={chapters.previous} next={chapters.next} onchapter={(file, atEnd) => openChapter(file, false, atEnd)} onlink={openLink} panes={{ mode: panesMode, onpanes: setPanes }} slides={deck} />
       <button class="close-pane" onclick={() => togglePreview()} title="Hide Preview" aria-label="Hide Preview">×</button>
     </div>
   {:else if pdfBeside && path}

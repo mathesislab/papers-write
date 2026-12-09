@@ -6,7 +6,7 @@
 import { syntaxTree } from "@codemirror/language";
 import { StateEffect, StateField, type EditorState, type Extension } from "@codemirror/state";
 import { Decoration, EditorView, ViewPlugin, hoverTooltip, type DecorationSet, type PluginValue, type Tooltip, type ViewUpdate } from "@codemirror/view";
-import { cellLabels } from "./lang/cite.ts";
+import { cellLabels, figureLabels } from "./lang/cite.ts";
 import type { Diagnostics } from "./types.ts";
 import { keys } from "./platform.ts";
 
@@ -37,7 +37,8 @@ export function labelProblems(state: EditorState, included: Iterable<string> = [
       problems.push({ ...l, message: `label ${l.key} is defined more than once`, severity: "error", kind: "duplicate" });
     }
   }
-  const known = new Set([...count.keys(), ...included]);
+  // a figure's label from its file's name (`figureLabels`) too, not counted twice: a label written wins
+  const known = new Set([...count.keys(), ...included, ...figureLabels(syntaxTree(state), state.doc.toString()).map((l) => l.key)]);
   for (const r of keysOf(state, "CrossRefKey")) {
     if (!known.has(r.key)) problems.push({ ...r, message: `no label ${r.key} in the document`, severity: "error", kind: "label" });
   }

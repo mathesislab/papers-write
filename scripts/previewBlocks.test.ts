@@ -69,3 +69,11 @@ test("an equation's label alone in the paragraph after it is the equation's", ()
   // with text after it, a paragraph of its own
   assert.deepEqual(blocks("$$\na = b\n$$\n\n{#eq:x}\nwhere a.\n"), ["$$\na = b\n$$", "{#eq:x}\nwhere a."]);
 });
+
+test("a click on a rendered word finds it in the source by the words around it", async () => {
+  const { placeOf } = await import("../src/lib/editor/rendered.ts");
+  const src = "The *model* runs. The **model** fails here [@a2020].";
+  assert.equal(placeOf(src, "model", ["the"], ["runs"]), src.indexOf("model"));
+  assert.equal(placeOf(src, "model", ["the"], ["fails", "here"], 2), src.lastIndexOf("model") + 2);
+  assert.equal(placeOf(src, "absent", [], []), null);
+});

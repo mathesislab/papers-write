@@ -192,6 +192,14 @@ local function captioned(kind)
         el.caption.long = long
       end
     end
+    -- a figure without a label: `fig:` and its image's file name without its extension (`/images/sat-ano.png`:
+    -- fig:sat-ano), as texmark labels it
+    if not label and kind == "fig" then
+      local src
+      el:walk({ Image = function(i) src = src or i.src end })
+      local name = src and src:match("([^/]+)$")
+      if name then label = "fig:" .. (name:gsub("%.[^.]*$", "")) end
+    end
     if kind_of(label) ~= kind then return nil end
     el.identifier = label
     local n = caption_prefix(el, kind)

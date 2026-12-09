@@ -260,8 +260,29 @@ pub fn project_list(app: AppHandle, window: Webview) -> Vec<Offered> {
         let at = offered.iter().position(|o| !o.open).unwrap_or(offered.len());
         offered.insert(at, loose);
     }
+    // the other end of the last switch first, the loose files too (they are no project opened recently)
+    // (from either end: back and forth between two, a project or the loose files)
+    let here = current.as_ref().map(|r| s(r)).unwrap_or_default();
+    let other = LAST_SWITCH.lock().unwrap().clone().and_then(|(from, to)| {
+        if to == here {
+            Some(from)
+        } else if from == here {
+            Some(to)
+        } else {
+            None
+        }
+    });
+    if let Some(i) = other.and_then(|other| offered.iter().position(|o| o.root == other && !o.current)) {
+        let last = offered.remove(i);
+        offered.insert(0, last);
+    }
     offered
 }
+
+/// The last switch with `switch_project`, from and to: a project's folder, "" for the loose files. One for the app, not
+/// per window or page: in tabs, the page in front after a switch is another than the one that switched, and with each
+/// project in its own window, so is the window.
+static LAST_SWITCH: Mutex<Option<(String, String)>> = Mutex::new(None);
 
 /// The most projects opened recently, not open, in the list of the sidebar's head.
 const MENU_RECENT: usize = 5;
@@ -347,7 +368,12 @@ pub async fn project_bar(app: AppHandle, window: Webview) -> Bar {
 /// A tile clicked: the window that shows the project brought forward, else the window in front switched to it
 /// (tabs.rs: its tabs as left, or as saved, else its main document).
 #[papers_guard::command]
-pub fn switch_project(app: AppHandle, root: String) -> Result<(), String> {
+pub fn switch_project(app: AppHandle, window: Webview, root: String) -> Result<(), String> {
+    // what the window shows now, kept for Switch Project to offer first (back and forth between two)
+    let from = crate::tabs::project_of_page(&app, window.label()).map(|r| s(&r)).or_else(|| crate::tabs::has_loose(&app, window.label()).then(String::new));
+    if let Some(from) = from.filter(|from| *from != root) {
+        *LAST_SWITCH.lock().unwrap() = Some((from, root.clone()));
+    }
     // the loose files' tile
     if root.is_empty() {
         return if crate::tabs::show_loose(&app) { Ok(()) } else { Err("No loose files in this window".into()) };

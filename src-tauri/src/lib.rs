@@ -61,7 +61,20 @@ async fn install_update(app: AppHandle) -> Result<(), String> {
     update::install(&app).await
 }
 
+/// The log of the panics: the system's place for the app's logs (where Console finds them on macOS).
+fn panic_log() -> std::path::PathBuf {
+    let home = std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
+    let logs = if cfg!(target_os = "macos") {
+        home.join("Library/Logs")
+    } else {
+        std::env::var_os("XDG_STATE_HOME").map(std::path::PathBuf::from).unwrap_or_else(|| home.join(".local/state"))
+    };
+    logs.join("papers-write").join("panics.log")
+}
+
 pub fn run() {
+    // first: a panic of any thread from now on logged (and told to the windows once there are some)
+    papers_guard::install(panic_log());
     eprintln!("[papers-write {}] start", papers_tabs::stamp());
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
@@ -86,6 +99,12 @@ pub fn run() {
         .manage(sidebar::GoTos::default())
         .manage(notes::Started::default())
         .setup(|app| {
+            // a panic told to the windows, which say it (Frame), with where it is logged
+            let handle = app.handle().clone();
+            papers_guard::tell_with(move |what| {
+                let logged = papers_guard::log().map(|l| format!(". Logged in {}", l.display())).unwrap_or_default();
+                let _ = tauri::Emitter::emit(&handle, "internal-error", format!("{what}{logged}"));
+            });
             settings::init(app.handle());
             // the folders of the project bar are projects from the start, a `write.toml` or not (project::find)
             projects::with_saved(app.handle(), |_| ());

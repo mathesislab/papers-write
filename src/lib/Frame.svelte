@@ -244,6 +244,10 @@
     window.addEventListener("keydown", plus);
     const unlisten = [
       listen("projects-changed", loadBar),
+      // a panic inside the app (papers-guard): said by the tabs in view, the others hidden
+      listen<string>("internal-error", (e) => {
+        if (document.visibilityState === "visible") onproblem(`Something went wrong inside Papers Write: ${e.payload}`);
+      }),
       listen("asking-project", askProject),
       listen("project-info", projectInfo),
       listen("switch-project", () => (switching = true)),

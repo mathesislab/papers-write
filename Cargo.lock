@@ -2954,6 +2954,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "papers-guard"
+version = "0.1.0"
+
+[[package]]
 name = "papers-rs"
 version = "0.1.0"
 source = "git+https://github.com/mathesislab/papers-rs?rev=40d17b600c18c1f615e256ea7969ebf1f56e1641#40d17b600c18c1f615e256ea7969ebf1f56e1641"
@@ -2995,6 +2999,7 @@ dependencies = [
  "objc2-app-kit",
  "objc2-foundation",
  "papers-core",
+ "papers-guard",
  "papers-tabs",
  "papers-write-core",
  "serde",

@@ -32,6 +32,8 @@ tauri-plugin-pdfkit = { git = "https://github.com/mathesislab/tauri-plugin-pdfki
 papers-write-core = { version = "0.1.0", path = "../crates/core" }
 # the windows and their tabs, as Papers Review has them
 papers-tabs = { version = "0.1.0", path = "../crates/tabs" }
+# a panic logged, told, and kept to its command or item
+papers-guard = { version = "0.1.0", path = "../crates/guard" }
 # the .bib files watched (papers-core, as papers-write-core has it)
 papers-core = { git = "https://github.com/mathesislab/papers-desktop", tag = "v0.10.1" }
 

@@ -14,6 +14,8 @@ const config = {
     }),
     // Papers Write's components, from the root of the repository: one copy of each, built with this app
     alias: {
+      // what both apps have: the updates, the events of a web view, the cards' and the settings' styles
+      $write: "../../src/lib",
       "papers-write/project": "../../src/lib/project/index.ts",
       "papers-write/editor": "../../src/lib/editor/index.ts",
     },

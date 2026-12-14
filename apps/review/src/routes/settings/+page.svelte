@@ -9,15 +9,15 @@
   // wanted, and the user's own. Kept in the app's data folder (settings.json); the windows are told as it changes.
 
   import { invoke } from "@tauri-apps/api/core";
-  import { listen } from "$lib/events";
+  import { listen } from "$write/events";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { open } from "@tauri-apps/plugin-dialog";
   import { onMount, tick } from "svelte";
   import "$lib/theme.css";
-  import "$lib/settings.css";
+  import "$write/settings.css";
   import { COLOURS } from "papers-write/project";
   import { DEFAULTS } from "papers-write/editor";
-  import { Updates } from "$lib/updates.svelte";
+  import { Updates } from "$write/updates.svelte";
   import type { Colour, DateFormat, EditorFont, Indent, Settings } from "$lib/types";
 
   /** the tabs, in the order of the bar and of their keys */

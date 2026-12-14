@@ -3,7 +3,7 @@
   // each message, one dialog at a time; the others hidden. It is logged with where it happened.
   import { onMount, type Snippet } from "svelte";
   import { message } from "@tauri-apps/plugin-dialog";
-  import { listen } from "$lib/events";
+  import { listen } from "$write/events";
 
   let { children }: { children: Snippet } = $props();
 

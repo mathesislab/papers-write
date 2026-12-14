@@ -6,13 +6,13 @@
   // it; the linked files change as they are added or taken out.
 
   import { invoke } from "@tauri-apps/api/core";
-  import { listen } from "$lib/events";
+  import { listen } from "$write/events";
   import { revealItemInDir } from "@tauri-apps/plugin-opener";
   import { onMount } from "svelte";
   import { addFiles } from "./add";
   import { SHORT, initials } from "papers-write/project";
   import { COLOURS } from "papers-write/project";
-  import "./card.css";
+  import "$write/card.css";
   import { DEFAULT_HEADING } from "./export";
   import DateField from "./DateField.svelte";
   import type { Colour, DateFormat, InfoEdit, ProjectInfo } from "./types";

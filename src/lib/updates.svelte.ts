@@ -3,9 +3,9 @@
 // its download (`update`, `update-progress`). The page makes one, as it starts: the events are listened to while it is
 // open.
 
-import { getVersion } from "@tauri-apps/api/app";
+import { getName, getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "$lib/events";
+import { listen } from "./events";
 
 /** mirrors update::Available */
 export type Update = { version: string };
@@ -14,6 +14,8 @@ export type Installed = { version: string; from: string };
 
 export class Updates {
   version = $state("");
+  /** the app's name, as it says it is up to date (Papers Write, Papers Review) */
+  name = $state("");
   /** the update found; none: none, or not looked for */
   update = $state<Update | null>(null);
   installed = $state<Installed | null>(null);
@@ -27,7 +29,7 @@ export class Updates {
       case "checking":
         return "Looking for updates…";
       case "current":
-        return "Papers Write is up to date.";
+        return `${this.name || "The app"} is up to date.`;
       case "failed":
         return this.error;
       case "installing":
@@ -55,6 +57,7 @@ export class Updates {
   async load() {
     await Promise.allSettled([
       getVersion().then((v) => (this.version = v)),
+      getName().then((n) => (this.name = n)),
       invoke<Update | null>("found_update").then((found) => (this.update = found)),
       invoke<Installed | null>("installed_update").then((done) => (this.installed = done)),
     ]);

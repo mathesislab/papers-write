@@ -12,7 +12,7 @@
 
   import { invoke } from "@tauri-apps/api/core";
   import { emitTo } from "@tauri-apps/api/event";
-  import { listen } from "$lib/events";
+  import { listen } from "$write/events";
   import { CheckMenuItem, Menu, MenuItem } from "@tauri-apps/api/menu";
   import { getCurrentWebview } from "@tauri-apps/api/webview";
   import { getCurrentWindow } from "@tauri-apps/api/window";

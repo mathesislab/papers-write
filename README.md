@@ -506,7 +506,9 @@ npm install
 npm run tauri dev
 ```
 
-Rust (stable) and Node.js.
+Rust (stable) and Node.js. Papers Review is in [apps/review](apps/review): `npm run review dev`. The two apps share
+`crates/` (tabs, guard, app, core) and Papers Write's components, and are released together
+([docs/releasing.md](docs/releasing.md)).
 
 ## License
 

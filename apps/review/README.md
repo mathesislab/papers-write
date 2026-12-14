@@ -23,9 +23,12 @@ The plans are in [docs/design.md](docs/design.md), the mock-ups in
 
 ## Develop
 
+From the root of the repository (Papers Review is built with Papers Write's components and crates, and released
+with it: docs/releasing.md):
+
 ```bash
 npm install
-npm run tauri dev
+npm run review dev
 ```
 
 Rust (stable) and Node.js. macOS first: the PDF view is PDFKit

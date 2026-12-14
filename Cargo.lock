@@ -3054,6 +3054,7 @@ name = "papers-review-core"
 version = "0.1.0"
 dependencies = [
  "papers-guard",
+ "papers-write-core",
  "proptest",
  "serde",
  "tempfile",

@@ -1,7 +1,8 @@
 //! The review projects of papers-review, with no user interface: a folder,
 //! what `review.toml` adds to it, and its files.
 
-pub mod colour;
+// the colours of a project, as Papers Write's have them: one palette for both apps
+pub use write_core::colour;
 pub mod files;
 pub mod project;
 #[cfg(test)]

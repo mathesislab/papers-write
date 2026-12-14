@@ -15,6 +15,8 @@ thiserror = "2"
 toml_edit = { version = "0.25", features = ["serde"] }
 # one folder of many that fails left out, logged and told (papers-write's crates/guard)
 papers-guard = { path = "../../../../crates/guard" }
+# the colours of a project, as Papers Write has them
+papers-write-core = { path = "../../../../crates/core" }
 
 [dev-dependencies]
 tempfile = "3"

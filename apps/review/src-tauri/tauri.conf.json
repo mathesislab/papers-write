@@ -32,9 +32,9 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDE4RkE4RDMxRDNCOTQzRDYKUldUV1E3blRNWTM2R0FjZzhOZ25hN2s0dzlUVmxYZ3dFZ3V3djBZTmZKYTZVUlRDeWYvYkVrQmoK",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDU4Nzc1RkYxREZFRTVGRTUKUldUbFgrN2Y4VjkzV0FGc2QwSGwyTEgyQTFRN3RMazBYRHd2VVpoSHpHL0R6bGRxN0NWVmRhVngK",
       "endpoints": [
-        "https://github.com/mathesislab/papers-review/releases/latest/download/latest.json"
+        "https://github.com/mathesislab/papers-write/releases/latest/download/latest-review.json"
       ]
     }
   }

@@ -45,12 +45,23 @@ jobs:
       matrix:
         include:
           # file names without the version: the website links to the latest release
-          - os: ubuntu-22.04
+          - app: write
+            os: ubuntu-22.04
             args: --bundles deb,appimage
             assets: Papers-Write-linux-[arch][ext]
-          - os: macos-15
+            path: .
+          - app: write
+            os: macos-15
             args: --bundles app,dmg
             assets: Papers-Write-macos-[arch][ext]
+            path: .
+          # Papers Review: macOS only (its PDF view is PDFKit); its updates in
+          # latest-review.json, latest.json being Papers Write's
+          - app: review
+            os: macos-15
+            args: --bundles app,dmg
+            assets: Papers-Review-macos-[arch][ext]
+            path: apps/review
     steps:
       - uses: actions/checkout@v4
 
@@ -84,7 +95,25 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
         with:
           releaseId: ${{ needs.draft.outputs.id }}
-          includeUpdaterJson: true
+          projectPath: ${{ matrix.path }}
+          includeUpdaterJson: ${{ matrix.app == 'write' }}
           assetNamePattern: ${{ matrix.assets }}
           tauriScript: npm run tauri
           args: ${{ matrix.args }}
+
+      # Papers Review's latest.json, from the signature of the update
+      # just built: its URL the latest release's, as tauri-action writes them
+      - name: latest-review.json
+        if: matrix.app == 'review'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version=$(jq -r .version apps/review/src-tauri/tauri.conf.json)
+          signature=$(cat "target.noindex/release/bundle/macos/Papers Review.app.tar.gz.sig")
+          url="https://github.com/$GITHUB_REPOSITORY/releases/latest/download/Papers-Review-macos-aarch64.app.tar.gz"
+          jq -n --arg version "$version" --arg signature "$signature" --arg url "$url" \
+            --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            '{version: $version, notes: "", pub_date: $date, platforms: {
+               "darwin-aarch64": {signature: $signature, url: $url},
+               "darwin-aarch64-app": {signature: $signature, url: $url}}}' > latest-review.json
+          gh release upload "$GITHUB_REF_NAME" latest-review.json --clobber

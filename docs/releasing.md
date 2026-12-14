@@ -1,20 +1,25 @@
 # Releasing
 
-How papers-write is built, released and updated, as Papers Review and Papers
-Desktop are.
+How Papers Write and Papers Review (`apps/review`) are built, released and
+updated, as Papers Desktop is. The two apps are released together: one version,
+one tag, one release with the files of both.
 
 ## The cycle
 
-1. The version in `package.json`, `package-lock.json`, `src-tauri/Cargo.toml`,
-   `src-tauri/tauri.conf.json` and `Cargo.lock`, committed as "Version x.y.z".
+1. The version of both apps set by `scripts/version.sh x.y.z` (their
+   `package.json`, `tauri.conf.json` and crate, `package-lock.json`,
+   `Cargo.lock`), committed as "Version x.y.z".
 2. An annotated tag `vx.y.z`, pushed. The tag starts `.github/workflows/release.yml`:
-   a draft release, then one build per system (tauri-action), each uploading
-   its files to the draft:
-   - macOS (Apple silicon, `macos-15`): `Papers-Write-macos-aarch64.dmg`, the
-     app as `.app.tar.gz` and its signature;
-   - Linux (x86-64, `ubuntu-22.04`): `Papers-Write-linux-amd64.deb` and
+   a draft release, then one build per app and system (tauri-action), each
+   uploading its files to the draft:
+   - Papers Write, macOS (Apple silicon, `macos-15`): `Papers-Write-macos-aarch64.dmg`,
+     the app as `.app.tar.gz` and its signature;
+   - Papers Write, Linux (x86-64, `ubuntu-22.04`): `Papers-Write-linux-amd64.deb` and
      `Papers-Write-linux-amd64.AppImage`, with their signatures;
-   - `latest.json`, which the apps read for updates.
+   - Papers Review, macOS only (its PDF view is PDFKit): `Papers-Review-macos-aarch64.dmg`,
+     `.app.tar.gz` and signature;
+   - `latest.json` (Papers Write) and `latest-review.json` (Papers Review),
+     which the apps read for updates.
    File names carry no version, so `releases/latest/download/<name>` always
    gives the latest one (the website links there).
 3. A person reads the draft, writes its notes and publishes it. Only then do
@@ -27,9 +32,10 @@ right-click ▸ Open (or `xattr -dr com.apple.quarantine "Papers Write.app"`).
 
 The updater plugin reads
 `https://github.com/mathesislab/papers-write/releases/latest/download/latest.json`
-at start and twice a day (Settings ▸ Updates, which can turn it off), and
+(Papers Review: `latest-review.json`) at start and twice a day (Settings ▸ Updates, which can turn it off), and
 installs only when asked. The updates are signed with a minisign key: its
-public key is in `tauri.conf.json` (`plugins.updater.pubkey`), its private key
+public key is in `tauri.conf.json` (`plugins.updater.pubkey`, the same in both
+apps), its private key
 is the repository secret `TAURI_SIGNING_PRIVATE_KEY` (no password), and a copy
 is kept outside the repository (`~/.tauri/papers-write.key`). A lost private
 key means the installed apps cannot be updated: they need the new version
@@ -41,8 +47,9 @@ new one.
 ## Checks
 
 `.github/workflows/ci.yml` on each push to main and each pull request, on
-macOS and Linux: `npm run check`, `npm test`, the frontend built, `cargo
-clippy -D warnings`, `cargo test`, and on Linux a smoke test: the app started
+macOS and Linux: `npm run check`, `npm test`, the frontend built (of both
+apps: `--workspace apps/review` for Papers Review's), `cargo clippy -D
+warnings`, `cargo test` (the workspace: both apps' crates), and on Linux a smoke test: the app started
 under xvfb must stay up without a panic (`scripts/ci/smoke-linux.sh`).
 
 ## Linux

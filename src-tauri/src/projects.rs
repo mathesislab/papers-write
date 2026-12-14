@@ -211,7 +211,7 @@ pub struct Offered {
 
 /// Switch Project's list: the project switched from last first, then the projects of the bar and the others opened
 /// recently; each once, those that are there.
-#[tauri::command]
+#[papers_guard::command]
 pub fn project_list(app: AppHandle, window: Webview) -> Vec<Offered> {
     let current = crate::tabs::project_of_page(&app, window.label());
     let mut roots = with_saved(&app, |saved| saved.bar.clone());
@@ -242,7 +242,7 @@ pub fn project_list(app: AppHandle, window: Webview) -> Vec<Offered> {
 
 /// The project bar of a tab: its project (papers-tabs: a text's, a PDF's, a history's), and the tiles of the bar
 /// (that project's at the end when it is not in the bar).
-#[tauri::command]
+#[papers_guard::command]
 pub async fn project_bar(app: AppHandle, window: Webview) -> Bar {
     let project = crate::tabs::project_of_page(&app, window.label()).and_then(|root| Project::read(&root).ok());
     // each project in a window of its own: no bar, the project (its colour) only
@@ -297,7 +297,7 @@ pub async fn project_bar(app: AppHandle, window: Webview) -> Bar {
 
 /// A tile clicked: the window that shows the project brought forward, else the window in front switched to it
 /// (tabs.rs: its tabs as left, or as saved, else its main document).
-#[tauri::command]
+#[papers_guard::command]
 pub fn switch_project(app: AppHandle, root: String) -> Result<(), String> {
     // the loose files' tile
     if root.is_empty() {
@@ -309,7 +309,7 @@ pub fn switch_project(app: AppHandle, root: String) -> Result<(), String> {
 }
 
 /// A project's tile dragged to place `to` in the bar.
-#[tauri::command]
+#[papers_guard::command]
 pub fn move_in_bar(app: AppHandle, root: String, to: usize) {
     let root = PathBuf::from(root);
     let moved = with_saved(&app, |saved| {
@@ -360,7 +360,7 @@ fn in_use(app: &AppHandle) -> Vec<Colour> {
 }
 
 /// What the card of the project of `root` shows; a folder without `write.toml` gets the next colour.
-#[tauri::command]
+#[papers_guard::command]
 pub fn project_card(app: AppHandle, root: String) -> Result<Card, String> {
     let root = PathBuf::from(root);
     let (defined, manifest) = match Project::read(&root) {
@@ -381,7 +381,7 @@ pub fn project_card(app: AppHandle, root: String) -> Result<Card, String> {
 }
 
 /// The project info, written (only the keys that changed).
-#[tauri::command]
+#[papers_guard::command]
 pub fn set_project_info(app: AppHandle, root: String, manifest: Manifest) -> Result<(), String> {
     let mut project = Project::read(Path::new(&root)).map_err(|e| e.to_string())?;
     project.set(&manifest).map_err(|e| e.to_string())?;
@@ -391,7 +391,7 @@ pub fn set_project_info(app: AppHandle, root: String, manifest: Manifest) -> Res
 }
 
 /// Where the suggestions of the page's project are kept, set (`write.toml`: `review`; "notes" takes the key out).
-#[tauri::command]
+#[papers_guard::command]
 pub fn set_review_store(app: AppHandle, window: tauri::Webview, store: write_core::project::ReviewStore) -> Result<(), String> {
     let doc = crate::documents::path_of(&app, window.label()).ok_or("Save the document first")?;
     let root = write_core::project::find(&doc).ok_or("Not in a project: File ▸ Open Project… makes a folder one, with write.toml")?;
@@ -403,20 +403,20 @@ pub fn set_review_store(app: AppHandle, window: tauri::Webview, store: write_cor
 }
 
 /// The folder whose card the window asks for: a folder opened as a project that has no `write.toml`.
-#[tauri::command]
+#[papers_guard::command]
 pub fn asking_project(window: Webview) -> Option<String> {
     window.state::<Projects>().asking.lock().unwrap().get(window.label()).map(|p| s(p))
 }
 
 /// The card of a new project cancelled: nothing is written.
-#[tauri::command]
+#[papers_guard::command]
 pub fn cancel_project(window: Webview) {
     window.state::<Projects>().asking.lock().unwrap().remove(window.label());
 }
 
 /// The new project of the card made: with `paper`, its main document first, from the paper-draft skeleton (never
 /// over a file); then `write.toml`. It joins the bar and its main document opens.
-#[tauri::command]
+#[papers_guard::command]
 pub fn create_project(app: AppHandle, window: Webview, root: String, manifest: Manifest, paper: bool) -> Result<(), String> {
     let root = PathBuf::from(root);
     // a folder of notes has no main document: it opens on its last note, or its search
@@ -476,7 +476,7 @@ pub fn open_reporting(app: &AppHandle, root: &Path) {
 
 /// A tile whose folder is not found, clicked (or its Locate…): the folder it is now chosen, from the nearest folder
 /// still there; the project there in every place the app keeps it (the bar, Open Recent, its tabs), then opened.
-#[tauri::command]
+#[papers_guard::command]
 pub fn locate_project(app: AppHandle, root: String) {
     let from = PathBuf::from(root);
     let mut dialog = app.dialog().file().set_title(format!("Locate {}", folder_name(&from)));
@@ -492,7 +492,7 @@ pub fn locate_project(app: AppHandle, root: String) {
 }
 
 /// The + of the project bar: Open Project….
-#[tauri::command]
+#[papers_guard::command]
 pub fn choose_project(app: AppHandle) {
     choose(&app);
 }
@@ -509,7 +509,7 @@ pub fn choose(app: &AppHandle) {
 /// A file of a project chosen for Project Settings: its library (`library`: a `.bib` file) or its notes (`notes`: a
 /// Markdown file), by its path relative to the project's folder when it is inside it; none when the dialog was
 /// cancelled.
-#[tauri::command]
+#[papers_guard::command]
 pub async fn choose_in_project(app: AppHandle, root: String, what: String) -> Option<String> {
     let path = pick_file(&app, Path::new(&root), &what)?;
     Some(path.strip_prefix(&root).map(s).unwrap_or_else(|_| s(&path)))
@@ -542,7 +542,7 @@ fn tools_of_page(app: &AppHandle, label: &str) -> Tools {
 }
 
 /// What the page's project shows of the writing tools.
-#[tauri::command]
+#[papers_guard::command]
 pub fn tools_of(window: Webview) -> Tools {
     tools_of_page(window.app_handle(), window.label())
 }
@@ -588,7 +588,7 @@ pub fn toggle_tools(app: &AppHandle, build: bool) {
 
 /// What the folder of a project says of itself (write_core::detect), read off the main thread: the sidebar's line of
 /// what was found, Project Settings's list.
-#[tauri::command]
+#[papers_guard::command]
 pub async fn project_found(root: String) -> Vec<write_core::detect::Found> {
     tauri::async_runtime::spawn_blocking(move || write_core::detect::detect(Path::new(&root))).await.unwrap_or_default()
 }

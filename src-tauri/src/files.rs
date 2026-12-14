@@ -14,14 +14,14 @@ use tauri::{AppHandle, Emitter, EventTarget, Manager};
 pub struct Watched(Mutex<HashMap<String, crate::watch::Subscription>>);
 
 /// The text of a file: UTF-8, else an error that says so.
-#[tauri::command]
+#[papers_guard::command]
 pub fn read_text(path: String) -> Result<String, String> {
     let bytes = fs::read(&path).map_err(|e| format!("{path}: {e}"))?;
     String::from_utf8(bytes).map_err(|_| format!("{path}: not a UTF-8 text file"))
 }
 
 /// The bytes of a PDF, for the page to show with pdf.js where PDFKit is not (Linux).
-#[tauri::command]
+#[papers_guard::command]
 pub fn read_pdf(path: String) -> Result<tauri::ipc::Response, String> {
     if !Path::new(&path).extension().is_some_and(|e| e.eq_ignore_ascii_case("pdf")) {
         return Err(format!("{path}: not a PDF"));
@@ -31,7 +31,7 @@ pub fn read_pdf(path: String) -> Result<tauri::ipc::Response, String> {
 
 /// `text` written to the file, atomically: a file beside it, renamed. A file that is a link is written through it,
 /// and one that was there keeps its permissions.
-#[tauri::command]
+#[papers_guard::command]
 pub fn write_text(app: tauri::AppHandle, window: tauri::Webview, path: String, text: String) -> Result<(), String> {
     write(Path::new(&path), &text).map_err(|e| format!("{path}: {e}"))?;
     crate::profiles::saved(&app, window.label(), Path::new(&path));

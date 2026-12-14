@@ -32,7 +32,7 @@ pub struct Speaker {
 }
 
 /// The usual speech tools found (on PATH and where the builds look): their Read Aloud commands, for Settings to offer.
-#[tauri::command]
+#[papers_guard::command]
 pub fn speakers_found() -> Vec<Speaker> {
     [
         ("bard", "bard --text {text}"),
@@ -48,7 +48,7 @@ pub fn speakers_found() -> Vec<Speaker> {
     .collect()
 }
 
-#[tauri::command]
+#[papers_guard::command]
 pub fn read_aloud(app: AppHandle, text: String) -> Result<(), String> {
     use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
     match start(&text) {
@@ -114,7 +114,7 @@ fn start(text: &str) -> Result<u32, String> {
 }
 
 /// Stop Reading.
-#[tauri::command]
+#[papers_guard::command]
 pub fn stop_reading(app: AppHandle) {
     if let Some(mut child) = READING.lock().unwrap().take() {
         crate::group::stop(&mut child);
@@ -124,7 +124,7 @@ pub fn stop_reading(app: AppHandle) {
 }
 
 /// Whether the command is reading (for the menus' Stop Reading).
-#[tauri::command]
+#[papers_guard::command]
 pub fn reading() -> bool {
     let mut reading = READING.lock().unwrap();
     match reading.as_mut().map(|c| c.try_wait()) {

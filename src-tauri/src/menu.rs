@@ -497,7 +497,7 @@ pub fn on_event(app: &AppHandle, event: MenuEvent) {
 
 /// ⌃+ (⌘+) where + is a key of its own (an Italian or German keyboard): the menu's ⌃= is ⌃⇧0 there, so the page
 /// says it (`step` 1; -1 and 0 the same for ⌃- and ⌃0, should a layout need them).
-#[tauri::command]
+#[papers_guard::command]
 pub fn zoom_key(app: AppHandle, step: i32) {
     command(&app, match step.signum() {
         1 => "zoom-in",
@@ -540,7 +540,7 @@ fn command(app: &AppHandle, id: &str) {
         "close-all" => crate::documents::close_all_front(app),
         "close-project" => {
             if let Some(root) = documents::front(app).and_then(|w| crate::tabs::project_of_page(app, w.label())) {
-                crate::documents::close_project(app.clone(), root.to_string_lossy().into_owned());
+                let _ = crate::documents::close_project(app.clone(), root.to_string_lossy().into_owned());
             }
         }
         "build-tools" => crate::settings::show(app, Some("build")),
@@ -643,9 +643,9 @@ fn command(app: &AppHandle, id: &str) {
             crate::projects::with_saved(app, |saved| saved.panes = mode.clone());
             let _ = app.emit("panes", mode);
         }
-        "appearance-system" => crate::settings::set_appearance(app.clone(), crate::settings::Appearance::System),
-        "appearance-light" => crate::settings::set_appearance(app.clone(), crate::settings::Appearance::Light),
-        "appearance-dark" => crate::settings::set_appearance(app.clone(), crate::settings::Appearance::Dark),
+        "appearance-system" => { let _ = crate::settings::set_appearance(app.clone(), crate::settings::Appearance::System); }
+        "appearance-light" => { let _ = crate::settings::set_appearance(app.clone(), crate::settings::Appearance::Light); }
+        "appearance-dark" => { let _ = crate::settings::set_appearance(app.clone(), crate::settings::Appearance::Dark); }
         "preview" | "pdf-beside" | "notes-pane" | "note-here" | "outline" | "sidebar" | "go-to-file" => {
             if let Some(window) = documents::front(app) {
                 let _ = app.emit_to(EventTarget::webview(window.label()), id, ());
@@ -700,7 +700,7 @@ fn command(app: &AppHandle, id: &str) {
 /// Tauri's own popup (`plugin:menu|popup`), which holds the page's table of menus while the menu shows: a menu call of
 /// the page meanwhile (an item made, a menu shown) waits for the table on the main thread, which the menu shown needs
 /// to close, and the app is frozen. Here the menu is taken from the table, the table let go, and the menu shown.
-#[tauri::command]
+#[papers_guard::command]
 pub async fn popup_menu(webview: tauri::Webview, window: tauri::Window, rid: tauri::ResourceId, x: Option<f64>, y: Option<f64>) -> Result<(), String> {
     use tauri::menu::ContextMenu;
     let menu = webview.resources_table().get::<Menu<Wry>>(rid).map_err(|e| e.to_string())?;
@@ -717,7 +717,7 @@ fn item_of(app: &AppHandle, id: &str) -> Option<MenuItem<Wry>> {
 
 /// View ▸ Show Sidebar and Show Outline saying Hide while the page in front shows them (as it tells, when it changes and when its
 /// window comes to the front); View ▸ Show Preview and Show PDF the same (`view_shown`).
-#[tauri::command]
+#[papers_guard::command]
 pub fn sidebar_shown(app: AppHandle, shown: bool, outline: bool) {
     for (id, on, name) in [("sidebar", shown, "Files"), ("outline", outline, "Outline")] {
         if let Some(item) = item_of(&app, id) {
@@ -727,7 +727,7 @@ pub fn sidebar_shown(app: AppHandle, shown: bool, outline: bool) {
 }
 
 /// View ▸ Show Preview, Show PDF and Show Notes saying Hide when the page in front shows them.
-#[tauri::command]
+#[papers_guard::command]
 pub fn view_shown(app: AppHandle, preview: bool, pdf: bool, notes: bool, panes: String) {
     if crate::projects::with_saved(&app, |saved| saved.panes.clone()) != panes {
         crate::projects::with_saved(&app, |saved| saved.panes = panes.clone());

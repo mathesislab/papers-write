@@ -91,7 +91,7 @@ pub(crate) fn offered_for(file: &Path) -> Vec<Offered> {
 }
 
 /// The PDF beside the window's text, watched; and the PDFs to choose from.
-#[tauri::command]
+#[papers_guard::command]
 pub fn side_pdf(window: Webview) -> Result<SidePdf, String> {
     let app = window.app_handle();
     let source = documents::path_of(app, window.label()).ok_or("Save the document first")?;
@@ -104,7 +104,7 @@ pub fn side_pdf(window: Webview) -> Result<SidePdf, String> {
 }
 
 /// The PDF to show beside the window's text from now on (none: back to the one found), kept for its source file.
-#[tauri::command]
+#[papers_guard::command]
 pub fn set_side_pdf(window: Webview, pdf: Option<String>) -> Result<SidePdf, String> {
     let app = window.app_handle();
     let source = documents::path_of(app, window.label()).ok_or("Save the document first")?;
@@ -116,7 +116,7 @@ pub fn set_side_pdf(window: Webview, pdf: Option<String>) -> Result<SidePdf, Str
 }
 
 /// Other…: a PDF chosen in a dialog, to show beside the window's text; none when the dialog is cancelled.
-#[tauri::command]
+#[papers_guard::command]
 pub async fn choose_side_pdf(window: Webview) -> Result<Option<SidePdf>, String> {
     let app = window.app_handle().clone();
     let source = documents::path_of(&app, window.label()).ok_or("Save the document first")?;
@@ -131,7 +131,7 @@ pub async fn choose_side_pdf(window: Webview) -> Result<Option<SidePdf>, String>
 }
 
 /// The window's text no longer shows its PDF: its watch given up.
-#[tauri::command]
+#[papers_guard::command]
 pub fn hide_side_pdf(window: Webview) {
     files::unwatch(window.app_handle(), &key_of(window.label()));
 }

@@ -38,25 +38,25 @@ use tauri::{AppHandle, DragDropEvent, Manager, RunEvent, State, WebviewEvent, Wi
 use update::{Available, Installed, Updates};
 
 /// Look for an update now.
-#[tauri::command]
+#[papers_guard::command]
 async fn check_update(app: AppHandle) -> Result<Option<Available>, String> {
     update::check(&app).await
 }
 
 /// The update found by the last look, if any.
-#[tauri::command]
+#[papers_guard::command]
 fn found_update(updates: State<'_, Updates>) -> Option<Available> {
     updates.available()
 }
 
 /// The update installed just before this start, if any.
-#[tauri::command]
+#[papers_guard::command]
 fn installed_update(updates: State<'_, Updates>) -> Option<Installed> {
     updates.installed()
 }
 
 /// Install the update found, and restart.
-#[tauri::command]
+#[papers_guard::command]
 async fn install_update(app: AppHandle) -> Result<(), String> {
     update::install(&app).await
 }
@@ -382,4 +382,21 @@ pub fn run() {
             }
             _ => {}
         });
+}
+
+#[cfg(test)]
+mod tests {
+    /// Every command of the app is `papers_guard::command`: a panic in one is its error, not the page left waiting
+    /// or the app ended.
+    #[test]
+    fn every_command_is_guarded() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let unguarded = ["#[tauri", "::command"].concat();
+        for dir in [root.join("src"), root.join("../crates/tabs/src")] {
+            for entry in std::fs::read_dir(&dir).unwrap().flatten() {
+                let text = std::fs::read_to_string(entry.path()).unwrap_or_default();
+                assert!(!text.contains(&unguarded), "{}: a command not guarded: #[papers_guard::command]", entry.path().display());
+            }
+        }
+    }
 }

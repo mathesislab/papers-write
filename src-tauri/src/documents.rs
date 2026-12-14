@@ -47,7 +47,7 @@ pub struct Document {
 pub const SAVE_FIRST: &str = if cfg!(target_os = "macos") { "Save the document first (⌘S)" } else { "Save the document first (Ctrl+S)" };
 
 /// The file a window shows, or none when it is untitled.
-#[tauri::command]
+#[papers_guard::command]
 pub fn document(window: Webview) -> Document {
     let paths = window
         .state::<Documents>()
@@ -149,7 +149,7 @@ pub fn closed(app: &AppHandle, label: &str) {
 }
 
 /// Whether the untitled window has no text in it, as its page says each time that changes.
-#[tauri::command]
+#[papers_guard::command]
 pub fn set_blank(window: Webview, blank: bool) {
     let state = window.state::<Documents>();
     let mut set = state.blank.lock().unwrap();
@@ -162,7 +162,7 @@ pub fn set_blank(window: Webview, blank: bool) {
 
 /// Whether the file of the page has changes typed that are not saved yet, as its page says each time that changes:
 /// its tab and window titled again.
-#[tauri::command]
+#[papers_guard::command]
 pub fn set_modified(window: Webview, modified: bool) {
     let state = window.state::<Documents>();
     let changed = {
@@ -312,7 +312,7 @@ pub fn choose(app: &AppHandle) {
 
 /// An untitled window's text written where the user says: the window then shows that file. The path, or none when
 /// the dialog was cancelled.
-#[tauri::command]
+#[papers_guard::command]
 pub async fn save_untitled(
     app: AppHandle,
     window: Webview,
@@ -551,7 +551,7 @@ pub fn close_all_front(app: &AppHandle) {
 }
 
 /// The project bar's Close All Tabs: the tabs of the project at `root`.
-#[tauri::command]
+#[papers_guard::command]
 pub fn close_project_tabs(app: AppHandle, root: String) {
     let pages = crate::tabs::pages_of_project(&app, Path::new(&root));
     close_all(&app, pages, None);
@@ -559,7 +559,7 @@ pub fn close_project_tabs(app: AppHandle, root: String) {
 
 /// The project bar's Close Project: the tabs of the project at `root` closed (asked about what is not saved), then the
 /// project out of its window and the bar; its tabs kept as they were, for File ▸ Open Recent to open it on them.
-#[tauri::command]
+#[papers_guard::command]
 pub fn close_project(app: AppHandle, root: String) {
     let root = PathBuf::from(root);
     let pages = crate::tabs::pages_of_project(&app, &root);
@@ -619,14 +619,14 @@ fn close_all(app: &AppHandle, pages: Vec<String>, closing: Option<PathBuf>) {
 }
 
 /// File ▸ Print…: the page printed, by the system's print dialog (`$lib/print.ts` has put what to print in it).
-#[tauri::command]
+#[papers_guard::command]
 pub fn print_page(window: Webview) -> Result<(), String> {
     window.print().map_err(|e| e.to_string())
 }
 
 /// A tab's pin (papers-tabs: `toggle_pin`): a file from outside its project's folder taken out of the project's tabs,
 /// to the loose files, or put back; what stops it told in a sheet.
-#[tauri::command]
+#[papers_guard::command]
 pub fn toggle_pin(app: AppHandle, label: String) {
     if let Err(e) = crate::tabs::toggle_pin(&app, &label) {
         sheet::tell(&app, None, "Pin", e, Level::Warning);

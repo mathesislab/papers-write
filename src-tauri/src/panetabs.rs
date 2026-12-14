@@ -42,7 +42,7 @@ pub struct PaneTabs {
 }
 
 /// The PDF of the asking text in a tab of its own, brought forward or opened; the place `show` shown in it.
-#[tauri::command]
+#[papers_guard::command]
 pub fn pdf_tab_show(window: Webview, show: Option<ShowSource>) -> Result<(), String> {
     let app = window.app_handle();
     let source = documents::path_of(app, window.label()).ok_or("Save the document first, to show its PDF")?;
@@ -98,7 +98,7 @@ pub fn show_page(app: &AppHandle, pdf: &Path, page: u32, quote: Option<String>) 
 }
 
 /// The page a PDF's tab is to show, once (none: nothing asked).
-#[tauri::command]
+#[papers_guard::command]
 pub fn take_page(window: Webview) -> Option<PageAsked> {
     let app = window.app_handle();
     let pdf = documents::path_of(app, window.label())?;
@@ -107,7 +107,7 @@ pub fn take_page(window: Webview) -> Option<PageAsked> {
 
 /// View ▸ Show PDF in a PDF's tab, or Show Notes in the notes' tab (in tabs: the pane in front): back to the text it
 /// was last shown from, as Show Preview in a preview's tab goes back to its text. Whether there was one.
-#[tauri::command]
+#[papers_guard::command]
 pub fn tab_back(window: Webview) -> bool {
     let app = window.app_handle();
     let Some(file) = documents::path_of(app, window.label()) else {
@@ -124,7 +124,7 @@ pub fn tab_back(window: Webview) -> bool {
 }
 
 /// The PDFs a PDF's tab offers in its place (its project's, the most recently written first).
-#[tauri::command]
+#[papers_guard::command]
 pub fn pdf_tab_offered(window: Webview) -> Vec<crate::sidepdf::Offered> {
     let app = window.app_handle();
     documents::path_of(app, window.label()).map(|pdf| crate::sidepdf::offered_for(&pdf)).unwrap_or_default()
@@ -133,7 +133,7 @@ pub fn pdf_tab_offered(window: Webview) -> Vec<crate::sidepdf::Offered> {
 /// A PDF chosen in a PDF's tab (none: the one built from the text): the PDF of the text it was shown from from now
 /// on, as the PDF beside the text chooses it, and its tab brought forward (opened if need be). Without such a text,
 /// the PDF chosen opened.
-#[tauri::command]
+#[papers_guard::command]
 pub fn pdf_tab_choose(window: Webview, pdf: Option<String>) -> Result<(), String> {
     let app = window.app_handle();
     let shown = documents::path_of(app, window.label()).ok_or("No PDF in this tab")?;
@@ -163,7 +163,7 @@ pub fn pdf_tab_choose(window: Webview, pdf: Option<String>) -> Result<(), String
 }
 
 /// The place a PDF's tab is to show, once (none: nothing asked).
-#[tauri::command]
+#[papers_guard::command]
 pub fn take_show_source(window: Webview) -> Option<ShowSource> {
     let app = window.app_handle();
     let pdf = documents::path_of(app, window.label())?;
@@ -172,13 +172,13 @@ pub fn take_show_source(window: Webview) -> Option<ShowSource> {
 
 /// The preview of the asking text in a tab of its own, beside it: brought forward when it is open, else made. Its
 /// label.
-#[tauri::command]
+#[papers_guard::command]
 pub fn preview_tab(window: Webview) -> Result<String, String> {
     open_preview(window.app_handle(), window.label())
 }
 
 /// The asking text's preview tab, when it has one (a text's tab loaded after its preview's: at the start).
-#[tauri::command]
+#[papers_guard::command]
 pub fn preview_tab_of(window: Webview) -> Option<String> {
     let app = window.app_handle();
     app.state::<PaneTabs>().previews.lock().unwrap().get(window.label()).cloned().filter(|l| app.get_webview(l).is_some())
@@ -203,7 +203,7 @@ pub fn open_preview(app: &AppHandle, text: &str) -> Result<String, String> {
 
 /// What a text's tab and its preview's tab tell each other: `event` with `payload` to the page `to`; whether it is
 /// there.
-#[tauri::command]
+#[papers_guard::command]
 pub fn relay(app: AppHandle, to: String, event: String, payload: serde_json::Value) -> bool {
     if app.get_webview(&to).is_none() {
         return false;
@@ -212,19 +212,19 @@ pub fn relay(app: AppHandle, to: String, event: String, payload: serde_json::Val
 }
 
 /// Whether the tab of `page` is the one in front of its window.
-#[tauri::command]
+#[papers_guard::command]
 pub fn tab_in_front(app: AppHandle, page: String) -> bool {
     crate::tabs::window_of(&app, &page).and_then(|w| crate::tabs::front_of(&app, &w)).as_deref() == Some(page.as_str())
 }
 
 /// The tab of `page` brought forward (the text, from its preview's Go to Source).
-#[tauri::command]
+#[papers_guard::command]
 pub fn bring_tab(app: AppHandle, page: String) {
     crate::tabs::select(&app, &page);
 }
 
 /// The file of the page `page` (the preview's tab: its text's, for the project around it).
-#[tauri::command]
+#[papers_guard::command]
 pub fn page_path(app: AppHandle, page: String) -> Option<String> {
     documents::path_of(&app, &page).map(|p| p.to_string_lossy().into_owned())
 }

@@ -2070,7 +2070,7 @@ pub mod commands {
     use super::{Sidebar, Tab, Tabs, host, pages_of_set, project_of_page, title_of, with_tabs};
 
     /// The tabs of the asking page's set, in order.
-    #[tauri::command]
+    #[papers_guard::command]
     pub fn tab_strip(page: Webview) -> Vec<Tab> {
         let app = page.app_handle();
         let (pages, front, project) = with_tabs(app, |w| {
@@ -2094,25 +2094,25 @@ pub mod commands {
 
 
     /// A tab chosen.
-    #[tauri::command]
+    #[papers_guard::command]
     pub fn select_tab(app: AppHandle, label: String) {
         super::select(&app, &label);
     }
 
     /// A tab's close button.
-    #[tauri::command]
+    #[papers_guard::command]
     pub fn close_tab(app: AppHandle, label: String) {
         super::close(&app, &label);
     }
 
     /// A tab dragged to place `to` in the strip.
-    #[tauri::command]
+    #[papers_guard::command]
     pub fn move_tab(app: AppHandle, label: String, to: usize) {
         super::move_tab(&app, &label, to);
     }
 
     /// The sidebar of the asking page's project.
-    #[tauri::command]
+    #[papers_guard::command]
     pub fn sidebar(page: Webview) -> Sidebar {
         let app = page.app_handle();
         let root = project_of_page(app, page.label());
@@ -2123,7 +2123,7 @@ pub mod commands {
 
     /// The sidebar of the asking page's project changed: kept, and the project's other pages told
     /// (`sidebar-changed`).
-    #[tauri::command]
+    #[papers_guard::command]
     pub fn set_sidebar(page: Webview, sidebar: Sidebar) {
         let app = page.app_handle();
         let root = project_of_page(app, page.label());
@@ -2137,26 +2137,26 @@ pub mod commands {
 
     /// ⌃Tab (`by` 1) or ⌃⇧Tab (-1) in a page: Switch to Recent Tab. GTK takes no Tab as a menu's key, so the page
     /// says it.
-    #[tauri::command]
+    #[papers_guard::command]
     pub fn recent_tab(app: AppHandle, by: isize) {
         super::recent(&app, by);
     }
 
     /// ⌃ let go in a page: Switch to Recent Tab over.
-    #[tauri::command]
+    #[papers_guard::command]
     pub fn recent_done(app: AppHandle) {
         super::recent_done(&app);
     }
 
     /// The asking page is drawn: it may be shown (`ready`).
-    #[tauri::command]
+    #[papers_guard::command]
     pub fn page_ready(page: Webview) {
         eprintln!("[papers-write {}] page {} drawn", super::stamp(), page.label());
         super::ready(page.app_handle(), page.label());
     }
 
     /// Whether the asking page is the tab in front of its window (else it is told `tab-shown` when it comes).
-    #[tauri::command]
+    #[papers_guard::command]
     pub fn page_in_front(page: Webview) -> bool {
         let app = page.app_handle();
         let window = page.window().label().to_string();
@@ -2164,7 +2164,7 @@ pub mod commands {
     }
 
     /// The folders open in the file tree of the asking page's project.
-    #[tauri::command]
+    #[papers_guard::command]
     pub fn folders(page: Webview) -> Vec<String> {
         let app = page.app_handle();
         let root = project_of_page(app, page.label());
@@ -2173,7 +2173,7 @@ pub mod commands {
 
     /// The folders open in the file tree of the asking page's project changed: the project's other pages told
     /// (`folders-changed`).
-    #[tauri::command]
+    #[papers_guard::command]
     pub fn set_folders(page: Webview, folders: Vec<String>) {
         let app = page.app_handle();
         let root = project_of_page(app, page.label());

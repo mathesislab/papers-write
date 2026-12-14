@@ -30,7 +30,7 @@ fn root_of(app: &AppHandle, label: &str) -> Option<PathBuf> {
 }
 
 /// Whether the page is of a folder of notes, and which.
-#[tauri::command]
+#[papers_guard::command]
 pub fn notes_of(window: Webview) -> Option<Notes> {
     let root = root_of(window.app_handle(), window.label())?;
     let name = Project::read(&root).ok()?.name();
@@ -38,14 +38,14 @@ pub fn notes_of(window: Webview) -> Option<Notes> {
 }
 
 /// The notes of the page's folder of notes matching `query`, the best first (all, the most recent first, without).
-#[tauri::command]
+#[papers_guard::command]
 pub async fn search_notes(window: Webview, query: String) -> Result<Vec<Note>, String> {
     let root = root_of(window.app_handle(), window.label()).ok_or("Not a folder of notes")?;
     tauri::async_runtime::spawn_blocking(move || notes::search(&root, &query)).await.map_err(|e| e.to_string())
 }
 
 /// A new note titled `title` in the page's folder of notes, opened.
-#[tauri::command]
+#[papers_guard::command]
 pub fn new_note(app: AppHandle, window: Webview, title: String) -> Result<(), String> {
     let root = root_of(&app, window.label()).ok_or("Not a folder of notes")?;
     let path = notes::create(&root, &title).map_err(|e| e.to_string())?;
@@ -53,7 +53,7 @@ pub fn new_note(app: AppHandle, window: Webview, title: String) -> Result<(), St
 }
 
 /// Which notes app keeps the folder `root`, if one does (the new project card offers a folder of notes then).
-#[tauri::command]
+#[papers_guard::command]
 pub fn kept_by(root: String) -> Option<&'static str> {
     notes::kept_by(std::path::Path::new(&root))
 }
@@ -97,14 +97,14 @@ fn notes_file(project: &Project) -> Result<ProjectNotes, String> {
 }
 
 /// The notes of the page's project (made when they are not there yet).
-#[tauri::command]
+#[papers_guard::command]
 pub fn project_notes(window: Webview) -> Result<ProjectNotes, String> {
     notes_file(&project_of_page(window.app_handle(), window.label())?)
 }
 
 /// The notes shown beside the page's text watched (a change made elsewhere comes to the page as `notes-changed`), or
 /// no longer (none).
-#[tauri::command]
+#[papers_guard::command]
 pub fn watch_notes(window: Webview, path: Option<String>) -> Result<(), String> {
     let app = window.app_handle();
     let key = format!("notes:{}", window.label());
@@ -118,7 +118,7 @@ pub fn watch_notes(window: Webview, path: Option<String>) -> Result<(), String> 
 }
 
 /// The notes of the page's project in a tab of their own (the panes in tabs), shown from this page.
-#[tauri::command]
+#[papers_guard::command]
 pub fn notes_tab_show(window: Webview) -> Result<(), String> {
     let app = window.app_handle();
     let notes = notes_file(&project_of_page(app, window.label())?)?;
@@ -134,7 +134,7 @@ fn set_notes(app: &AppHandle, project: &mut Project, notes: &Path) -> Result<(),
 }
 
 /// The notes of the page's project renamed `name` (in their folder; `.md` added without an extension).
-#[tauri::command]
+#[papers_guard::command]
 pub fn rename_notes(window: Webview, name: String) -> Result<ProjectNotes, String> {
     let app = window.app_handle();
     let mut project = project_of_page(app, window.label())?;
@@ -157,7 +157,7 @@ pub fn rename_notes(window: Webview, name: String) -> Result<ProjectNotes, Strin
 }
 
 /// Another Markdown file chosen as the notes of the page's project (none: the choice cancelled).
-#[tauri::command]
+#[papers_guard::command]
 pub async fn choose_notes(window: Webview) -> Result<Option<ProjectNotes>, String> {
     let app = window.app_handle().clone();
     let mut project = project_of_page(&app, window.label())?;
@@ -179,7 +179,7 @@ pub struct Place {
 /// Add Note Here: a line started in the notes of the page's project, with `date` and a link to `place` in the page's
 /// file, for the notes' editor to take (`take_notes_line`; told as `notes-line` to the notes' tab when it is open).
 /// The notes.
-#[tauri::command]
+#[papers_guard::command]
 pub fn note_here(window: Webview, date: String, place: Place) -> Result<ProjectNotes, String> {
     let app = window.app_handle();
     let file = crate::documents::path_of(app, window.label()).ok_or("Save the document first")?;
@@ -218,7 +218,7 @@ fn link_to(notes: &Path, file: &Path, place: &Place) -> String {
 }
 
 /// The lines started in the notes `path`, taken (none: nothing started).
-#[tauri::command]
+#[papers_guard::command]
 pub fn take_notes_line(app: AppHandle, path: String) -> Vec<String> {
     let path = Path::new(&path).canonicalize().unwrap_or_else(|_| PathBuf::from(&path));
     app.state::<Started>().0.lock().unwrap().remove(&path).unwrap_or_default()
@@ -227,7 +227,7 @@ pub fn take_notes_line(app: AppHandle, path: String) -> Vec<String> {
 /// A link of the notes `notes` followed: `target` (a path from the notes' folder, or absolute) opened, at its line
 /// (`#L35`: the line marked; with `quote`, the words quoted, where they are nearest to that line) or its page
 /// (`#page=12`, the words quoted found from there). What to say, when the words were not found.
-#[tauri::command]
+#[papers_guard::command]
 pub fn open_place(app: AppHandle, notes: String, target: String, quote: Option<String>) -> Result<Option<String>, String> {
     let (file, anchor) = target.split_once('#').unwrap_or((target.as_str(), ""));
     let folder = Path::new(&notes).parent().unwrap_or(Path::new("/"));

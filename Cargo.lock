@@ -2956,6 +2956,18 @@ dependencies = [
 [[package]]
 name = "papers-guard"
 version = "0.1.0"
+dependencies = [
+ "papers-guard-macros",
+]
+
+[[package]]
+name = "papers-guard-macros"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
 
 [[package]]
 name = "papers-rs"
@@ -2983,6 +2995,7 @@ version = "0.1.0"
 dependencies = [
  "objc2",
  "objc2-app-kit",
+ "papers-guard",
  "serde",
  "tauri",
  "webkit2gtk",

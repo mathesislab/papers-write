@@ -78,7 +78,7 @@ fn compare(doc: &Path, current: &str, source: &Source, author: Option<&Author>) 
 
 /// The window's document compared with a file, a branch or a commit: each change a suggestion of whoever made it
 /// (`author`, for a file). What was written.
-#[tauri::command]
+#[papers_guard::command]
 pub async fn compare_as_suggestions(app: AppHandle, window: Webview, source: Source, author: Option<Author>) -> Result<Added, String> {
     let doc = document_of(&window)?;
     let made = tauri::async_runtime::spawn_blocking(move || {
@@ -94,7 +94,7 @@ pub async fn compare_as_suggestions(app: AppHandle, window: Webview, source: Sou
 }
 
 /// The file to compare with, chosen in a dialog; none when it was cancelled.
-#[tauri::command]
+#[papers_guard::command]
 pub async fn choose_edited_copy(app: AppHandle, window: Webview) -> Result<Option<String>, String> {
     use tauri_plugin_dialog::DialogExt;
     let mut dialog = app.dialog().file().set_title("Edited copy");
@@ -131,7 +131,7 @@ fn export_path(app: &AppHandle, doc: &Path, path: Option<String>, kind: &str, ex
 /// The window's document as a .docx with its open suggestions and comments as tracked changes and comments, at
 /// `path` (none: where a dialog says, `<name>.docx` beside the document to begin with). None when the dialog was
 /// cancelled.
-#[tauri::command]
+#[papers_guard::command]
 pub async fn export_word(app: AppHandle, window: Webview, path: Option<String>) -> Result<Option<exchange::Exported>, String> {
     let doc = document_of(&window)?;
     let Some(to) = export_path(&app, &doc, path, "Word", "docx", ".docx") else {
@@ -143,7 +143,7 @@ pub async fn export_word(app: AppHandle, window: Webview, path: Option<String>) 
 /// The window's document as CriticMarkup, its open suggestions and comments as marks, at `path` (none: where a dialog
 /// says, `<name>.crit.md` beside the document to begin with; never the document itself). None when the dialog was
 /// cancelled.
-#[tauri::command]
+#[papers_guard::command]
 pub async fn export_critic(app: AppHandle, window: Webview, path: Option<String>) -> Result<Option<exchange::Exported>, String> {
     let doc = document_of(&window)?;
     let Some(to) = export_path(&app, &doc, path, "CriticMarkup", "md", ".crit.md") else {
@@ -155,7 +155,7 @@ pub async fn export_critic(app: AppHandle, window: Webview, path: Option<String>
 // ---- Import Review
 
 /// The review to import (a .docx, or a file of CriticMarkup), chosen in a dialog; none when it was cancelled.
-#[tauri::command]
+#[papers_guard::command]
 pub async fn choose_review_file(app: AppHandle, window: Webview) -> Result<Option<String>, String> {
     use tauri_plugin_dialog::DialogExt;
     let mut dialog = app.dialog().file().set_title("Import Review").add_filter("Word or CriticMarkup", &exchange::REVIEW_FILES);
@@ -171,7 +171,7 @@ pub async fn choose_review_file(app: AppHandle, window: Webview) -> Result<Optio
 /// and comments as suggestions and comments, each under the name of whoever made it (their own review file), else
 /// `author`'s; with `also_untracked`, what was changed with tracking off (outside the marks) too, `author`'s. What
 /// could not be placed in the text is returned, not written; what the review has already is not written again.
-#[tauri::command]
+#[papers_guard::command]
 pub async fn import_review(app: AppHandle, window: Webview, path: String, also_untracked: bool, author: String) -> Result<Imported, String> {
     let doc = document_of(&window)?;
     let made = tauri::async_runtime::spawn_blocking(move || exchange::import_review(&doc, &read(&doc)?, Path::new(&path), also_untracked, &author))

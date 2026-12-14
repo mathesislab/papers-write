@@ -48,7 +48,7 @@ pub enum Printed {
 }
 
 /// The PDF at `path` printed by GTK's print dialog, on the main thread (the dialog's); its answer once closed.
-#[tauri::command]
+#[papers_guard::command]
 pub async fn print_pdf(window: tauri::Window, path: String) -> Result<Printed, String> {
     #[cfg(target_os = "linux")]
     {

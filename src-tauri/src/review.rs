@@ -49,7 +49,7 @@ pub fn received(app: &AppHandle, label: &str, entry: String) {
 }
 
 /// What the log of the window has to say of the reviews received since it last asked.
-#[tauri::command]
+#[papers_guard::command]
 pub fn review_received(window: Webview) -> Vec<String> {
     window.app_handle().state::<Reviews>().received.lock().unwrap().remove(window.label()).unwrap_or_default()
 }
@@ -235,7 +235,7 @@ fn comment(doc: &Path, me: &Person, text: &str, from: usize, to: usize, body: &s
 /// the system, else `$USER`.
 /// Where the suggestions and comments of the page's document are kept: "notes" (the review's files) or "in-file"
 /// (CriticMarkup in the text), as its project says.
-#[tauri::command]
+#[papers_guard::command]
 pub fn review_store(window: Webview) -> &'static str {
     match crate::documents::path_of(window.app_handle(), window.label()) {
         Some(path) => write_core::project::review_store_of(&path).name(),
@@ -243,13 +243,13 @@ pub fn review_store(window: Webview) -> &'static str {
     }
 }
 
-#[tauri::command]
+#[papers_guard::command]
 pub async fn review_me(window: Webview) -> Result<Me, String> {
     Ok(Me::of(&setup(&window)?.1))
 }
 
 /// The items of the document's review carried onto `text` (the text as typed), in the order of their place in it.
-#[tauri::command]
+#[papers_guard::command]
 pub async fn review_items(window: Webview, text: String) -> Result<Items, String> {
     let (doc, _) = setup(&window)?;
     load(&doc, &text)
@@ -257,28 +257,28 @@ pub async fn review_items(window: Webview, text: String) -> Result<Items, String
 
 /// A suggestion of the user on `text`, from `from` to `to` replaced by `insert`; with `id`, their suggestion `id`
 /// changed. Returns the id of the record written (an edit has a new id).
-#[tauri::command]
+#[papers_guard::command]
 pub async fn review_suggest(window: Webview, text: String, id: Option<String>, from: usize, to: usize, insert: String) -> Result<String, String> {
     let (doc, me) = setup(&window)?;
     suggest(&doc, &me, &text, id.as_deref(), from, to, &insert)
 }
 
 /// The user's suggestion `id` withdrawn (a suggestion typed away to nothing; any suggestion or comment of theirs).
-#[tauri::command]
+#[papers_guard::command]
 pub async fn review_withdraw(window: Webview, id: String) -> Result<(), String> {
     let (doc, me) = setup(&window)?;
     Review::decide(&doc, &me, &id, Decision::Withdrawn).map(|_| ()).map_err(|e| e.to_string())
 }
 
 /// A comment of the user on `from..to` of `text`. Returns its id.
-#[tauri::command]
+#[papers_guard::command]
 pub async fn review_comment(window: Webview, text: String, from: usize, to: usize, body: String) -> Result<String, String> {
     let (doc, me) = setup(&window)?;
     comment(&doc, &me, &text, from, to, &body)
 }
 
 /// A reply of the user to the suggestion, comment or reply `on`.
-#[tauri::command]
+#[papers_guard::command]
 pub async fn review_reply(window: Webview, on: String, body: String) -> Result<(), String> {
     if body.trim().is_empty() {
         return Err("A reply needs some text".into());
@@ -289,35 +289,35 @@ pub async fn review_reply(window: Webview, on: String, body: String) -> Result<(
 
 /// The user's decision on `on`: accepted, rejected, resolved, reopened or withdrawn. (Accepting also needs the new
 /// text, which the editor makes.)
-#[tauri::command]
+#[papers_guard::command]
 pub async fn review_decide(window: Webview, on: String, decision: Decision) -> Result<(), String> {
     let (doc, me) = setup(&window)?;
     Review::decide(&doc, &me, &on, decision).map(|_| ()).map_err(|e| e.to_string())
 }
 
 /// A counter-suggestion of the user to the suggestion `on` (see `counter`: positions in what `on` puts there).
-#[tauri::command]
+#[papers_guard::command]
 pub async fn review_counter(window: Webview, text: String, on: String, from: usize, to: usize, insert: String, note: Option<String>) -> Result<String, String> {
     let (doc, me) = setup(&window)?;
     counter(&doc, &me, &text, &Counter { on, from, to, insert, note })
 }
 
 /// What Clean Up Review would remove for the user: their resolved records, the bases nothing needs; nothing is written.
-#[tauri::command]
+#[papers_guard::command]
 pub async fn review_cleanup_plan(window: Webview) -> Result<Cleanup, String> {
     let (doc, me) = setup(&window)?;
     cleanup_plan(&doc, &me).map_err(|e| e.to_string())
 }
 
 /// Clean Up Review: the user's own file without its resolved records, the bases nothing needs deleted.
-#[tauri::command]
+#[papers_guard::command]
 pub async fn review_cleanup(window: Webview) -> Result<Cleanup, String> {
     let (doc, me) = setup(&window)?;
     cleanup(&doc, &me).map_err(|e| e.to_string())
 }
 
 /// The page says whether its window is suggesting: kept for the check mark of the menu.
-#[tauri::command]
+#[papers_guard::command]
 pub fn review_mode(window: Webview, suggesting: bool) {
     let app = window.app_handle();
     app.state::<Reviews>().suggesting.lock().unwrap().insert(window.label().to_string(), suggesting);
@@ -327,7 +327,7 @@ pub fn review_mode(window: Webview, suggesting: bool) {
 }
 
 /// The page says which view its window shows (`markup`, `accepted` or `original`): kept for the check marks.
-#[tauri::command]
+#[papers_guard::command]
 pub fn review_view(window: Webview, view: String) {
     let app = window.app_handle();
     app.state::<Reviews>().views.lock().unwrap().insert(window.label().to_string(), view.clone());
@@ -337,7 +337,7 @@ pub fn review_view(window: Webview, view: String) {
 }
 
 /// Asks before a step that cannot be taken back (Accept All, Reject All): true if the user went on.
-#[tauri::command]
+#[papers_guard::command]
 pub async fn review_confirm(window: Webview, message: String, ok: String) -> bool {
     let app = window.app_handle().clone();
     crate::sheet::ask(&app, Some(&window), "Review", message, Level::Warning, &[&ok, "Cancel"]).await.as_deref() == Some(ok.as_str())
@@ -359,7 +359,7 @@ fn sync_views(app: &AppHandle, view: &str) {
 }
 
 /// Whether the window has the review (none in a folder of notes): the Review menu follows, while it is in front.
-#[tauri::command]
+#[papers_guard::command]
 pub fn review_off(window: Webview, off: bool) {
     let app = window.app_handle();
     let label = window.label().to_string();

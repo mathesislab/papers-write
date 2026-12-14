@@ -37,14 +37,14 @@ fn file_of(app: &AppHandle, path: &str) -> Result<PathBuf, String> {
 }
 
 /// The undo history kept for the file at `path`, with the hash of the text it ends on.
-#[tauri::command]
+#[papers_guard::command]
 pub fn history_read(app: AppHandle, path: String) -> Option<Kept> {
     let kept: Kept = serde_json::from_slice(&fs::read(file_of(&app, &path).ok()?).ok()?).ok()?;
     (kept.path == path).then_some(kept)
 }
 
 /// The undo history of the file at `path` kept: `history`, ending on the text whose hash is `text`.
-#[tauri::command]
+#[papers_guard::command]
 pub fn history_write(app: AppHandle, path: String, text: String, history: serde_json::Value) -> Result<(), String> {
     let file = file_of(&app, &path)?;
     fs::create_dir_all(dir(&app)?).map_err(|e| e.to_string())?;

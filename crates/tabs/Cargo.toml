@@ -8,6 +8,8 @@ description = "The windows of the Papers apps and their tabs: a page per tab, a 
 # unstable: pages as children of a window
 tauri = { version = "2", features = ["unstable"] }
 serde = { version = "1", features = ["derive"] }
+# a command's panic its error (papers-guard)
+papers-guard = { version = "0.1.0", path = "../guard" }
 
 # the key window, as AppKit says
 [target.'cfg(target_os = "macos")'.dependencies]

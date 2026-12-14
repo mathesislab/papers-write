@@ -200,7 +200,7 @@ fn exact(pdf: &Path, at: At) -> Option<(PathBuf, u32)> {
 
 /// Where text read off the preview (a block of it, and the word clicked) is in `text`, the document as typed: the
 /// start and end (UTF-16) of the word clicked, else of the words found; none when nothing matches.
-#[tauri::command]
+#[papers_guard::command]
 pub fn place_in_text(text: String, query: String, word: String, around: Option<Around>) -> Option<(usize, usize)> {
     let place = srcmap::find_text(&[&text], &query).into_iter().next()?;
     Some(span_of(&text, place.line, place.column, &word, &around.unwrap_or_default()))
@@ -218,7 +218,7 @@ pub struct Box {
 
 /// Where line `line` (1-based) of `source` is in `pdf`, from the map the build left beside it: texmark's
 /// (`texmark sync forward`) for a Markdown source, SyncTeX's (`synctex view`) for a LaTeX one; none without one.
-#[tauri::command]
+#[papers_guard::command]
 pub async fn pdf_boxes(pdf: String, source: String, line: u32) -> Option<Vec<Box>> {
     tauri::async_runtime::spawn_blocking(move || {
         let pdf = Path::new(&pdf);
@@ -273,7 +273,7 @@ pub async fn pdf_boxes(pdf: String, source: String, line: u32) -> Option<Vec<Box
 
 /// ⌃-click in a PDF: the source of the place clicked opened at it (as the sidebar's search opens a match), exactly
 /// from the build's map when there is one, else by the words clicked; false when it is found in none of the sources.
-#[tauri::command]
+#[papers_guard::command]
 pub async fn open_source_at(app: AppHandle, pdf: String, text: String, at: Option<At>, word: Option<String>, around: Option<Around>) -> Result<bool, String> {
     let word = word.unwrap_or_default();
     let around = around.unwrap_or_default();

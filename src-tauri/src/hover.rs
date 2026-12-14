@@ -65,7 +65,7 @@ pub fn math_html(tex: &str, display: bool) -> Result<String, String> {
 }
 
 /// The equation `tex` as MathML for the hover.
-#[tauri::command]
+#[papers_guard::command]
 pub async fn render_math(tex: String, display: bool) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || math_html(&tex, display)).await.map_err(|e| e.to_string())?
 }
@@ -89,7 +89,7 @@ fn image_dir(window: &Webview) -> PathBuf {
 }
 
 /// The image at `path` of the document of this window, as a data URI.
-#[tauri::command]
+#[papers_guard::command]
 pub async fn image_data(window: Webview, path: String) -> Option<String> {
     let dir = image_dir(&window);
     tauri::async_runtime::spawn_blocking(move || image_in(&dir, &path)).await.ok().flatten()
@@ -110,7 +110,7 @@ fn drawn_dir(app: &AppHandle) -> Option<PathBuf> {
 }
 
 /// The figure at `path` of the document of this window: a PDF's PNG when it was drawn before, else the file itself.
-#[tauri::command]
+#[papers_guard::command]
 pub async fn figure_image(window: Webview, path: String) -> Option<Figure> {
     let dir = image_dir(&window);
     let drawn = drawn_dir(window.app_handle());
@@ -133,7 +133,7 @@ pub async fn figure_image(window: Webview, path: String) -> Option<Figure> {
 }
 
 /// The PNG the page drew of a PDF figure, kept under the PDF's SHA-1 for the next time (`figure_image`).
-#[tauri::command]
+#[papers_guard::command]
 pub async fn keep_figure(app: AppHandle, key: String, png: Vec<u8>) -> Result<(), String> {
     if key.len() != 40 || !key.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(format!("{key}: not a SHA-1"));

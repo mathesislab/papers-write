@@ -174,7 +174,7 @@ pub fn closed(app: &AppHandle, label: &str) {
 }
 
 /// The misspelled words of each text (none where there is no system checker).
-#[tauri::command]
+#[papers_guard::command]
 pub async fn check_spelling(window: Webview, texts: Vec<Text>, language: Option<String>) -> Vec<Checked> {
     #[cfg(target_os = "macos")]
     {
@@ -189,7 +189,7 @@ pub async fn check_spelling(window: Webview, texts: Vec<Text>, language: Option<
 }
 
 /// What the checker suggests for a misspelled word.
-#[tauri::command]
+#[papers_guard::command]
 pub async fn spelling_guesses(window: Webview, word: String, language: Option<String>) -> Vec<String> {
     #[cfg(target_os = "macos")]
     {
@@ -204,7 +204,7 @@ pub async fn spelling_guesses(window: Webview, word: String, language: Option<St
 }
 
 /// The word added to the user's dictionary (all documents, all apps that use it).
-#[tauri::command]
+#[papers_guard::command]
 pub async fn learn_word(window: Webview, word: String) {
     #[cfg(target_os = "macos")]
     on_main(window.app_handle(), move || mac::learn(&word)).await;
@@ -213,7 +213,7 @@ pub async fn learn_word(window: Webview, word: String) {
 }
 
 /// The word ignored in this window's document only.
-#[tauri::command]
+#[papers_guard::command]
 pub async fn ignore_word(window: Webview, word: String) {
     #[cfg(target_os = "macos")]
     {

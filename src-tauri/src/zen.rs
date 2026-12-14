@@ -80,7 +80,7 @@ fn keys_while_hidden(window: &tauri::Window) {
 }
 
 /// Distraction Free left by the page's keys (F11, Shift+F11, Esc: zen.ts), whether or not the menu's keys work.
-#[tauri::command]
+#[papers_guard::command]
 pub fn leave_distraction_free(app: AppHandle, webview: Webview) {
     let window = webview.window();
     if is_zen(window.label()) {
@@ -95,7 +95,7 @@ fn front(app: &AppHandle) -> Option<tauri::Window> {
 }
 
 /// Whether the page's window is in Distraction Free (a page loading in it).
-#[tauri::command]
+#[papers_guard::command]
 pub fn distraction_free_of(webview: Webview) -> bool {
     is_zen(webview.window().label())
 }

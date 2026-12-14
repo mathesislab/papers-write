@@ -35,6 +35,12 @@ mod zen;
 use tauri::{AppHandle, DragDropEvent, Manager, RunEvent, State, WebviewEvent, WindowEvent};
 use papers_app::update::{self, Available, Installed, Updates};
 
+/// The panics of the start, before any page listened, for the page in view to say (papers_guard::untold).
+#[papers_guard::command]
+fn untold_errors() -> Vec<String> {
+    papers_guard::untold()
+}
+
 /// Look for an update now.
 #[papers_guard::command]
 async fn check_update(app: AppHandle) -> Result<Option<Available>, String> {
@@ -97,11 +103,10 @@ pub fn run() {
         .manage(sidebar::GoTos::default())
         .manage(notes::Started::default())
         .setup(|app| {
-            // a panic told to the windows, which say it (Frame), with where it is logged
+            // a panic told to the windows, which say it (Frame, internalErrors), with where it is logged
             let handle = app.handle().clone();
             papers_guard::tell_with(move |what| {
-                let logged = papers_guard::log().map(|l| format!(". Logged in {}", l.display())).unwrap_or_default();
-                let _ = tauri::Emitter::emit(&handle, "internal-error", format!("{what}{logged}"));
+                let _ = tauri::Emitter::emit(&handle, "internal-error", what);
             });
             settings::init(app.handle());
             // the folders of the project bar are projects from the start, a `write.toml` or not (project::find)
@@ -146,6 +151,7 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            untold_errors,
             settings::toggle_live_preview,
             build::build_outputs,
             projects::tools_of,

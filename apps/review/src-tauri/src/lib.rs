@@ -706,6 +706,12 @@ fn trash(app: AppHandle, webview: Webview, path: PathBuf) -> Result<(), String> 
     Ok(())
 }
 
+/// The panics of the start, before any page listened, for the page in view to say (papers_guard::untold).
+#[papers_guard::command]
+fn untold_errors() -> Vec<String> {
+    papers_guard::untold()
+}
+
 /// Look for an update now.
 #[papers_guard::command]
 async fn check_update(app: AppHandle) -> Result<Option<Available>, String> {
@@ -769,11 +775,10 @@ pub fn run() {
         .plugin(tauri_plugin_pdfkit::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
-            // a panic told to the windows, whose page in view says it (+layout.svelte), with where it is logged
+            // a panic told to the windows, whose page in view says it (+layout.svelte, internalErrors), with where it is logged
             let handle = app.handle().clone();
             papers_guard::tell_with(move |what| {
-                let logged = papers_guard::log().map(|l| format!(". Logged in {}", l.display())).unwrap_or_default();
-                let _ = tauri::Emitter::emit(&handle, "internal-error", format!("{what}{logged}"));
+                let _ = tauri::Emitter::emit(&handle, "internal-error", what);
             });
             let data = app.path().app_data_dir()?;
             app.manage(AppState {
@@ -808,6 +813,7 @@ pub fn run() {
             _ => {}
         })
         .invoke_handler(tauri::generate_handler![
+            untold_errors,
             settings,
             set_settings,
             open_project,

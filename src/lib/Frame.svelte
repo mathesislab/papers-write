@@ -29,6 +29,7 @@
   import { watchSettings } from "$lib/settings";
   import { over } from "$lib/overlay.svelte";
   import { followDistractionFree } from "$lib/zen";
+  import { internalErrors } from "$lib/internalErrors";
 
   /** Switch Project (⌃⌘P) shown */
   let switching = $state(false);
@@ -242,12 +243,10 @@
       }
     };
     window.addEventListener("keydown", plus);
+    // a panic inside the app (papers-guard): said by the tab in view, the others hidden
+    const unsaid = internalErrors((what) => onproblem(`Something went wrong inside Papers Write: ${what}`));
     const unlisten = [
       listen("projects-changed", loadBar),
-      // a panic inside the app (papers-guard): said by the tabs in view, the others hidden
-      listen<string>("internal-error", (e) => {
-        if (document.visibilityState === "visible") onproblem(`Something went wrong inside Papers Write: ${e.payload}`);
-      }),
       listen("asking-project", askProject),
       listen("project-info", projectInfo),
       listen("switch-project", () => (switching = true)),
@@ -256,6 +255,7 @@
       followDistractionFree(),
     ];
     return () => {
+      unsaid();
       stops.forEach((stop) => stop());
       clearTimeout(barTimer);
       clearTimeout(slideTimer);

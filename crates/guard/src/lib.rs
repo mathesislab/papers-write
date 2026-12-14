@@ -2,7 +2,7 @@
 //! happened in, rather than the app failing as a whole or, worse, silently:
 //!
 //! - [`install`]: every panic written to the app's log (where, what, the stack) and told (`tell`: the windows show
-//!   it), whatever thread it happens on;
+//!   it), whatever thread it happens on; one before any page listens (the start) kept for the first ([`untold`]);
 //! - [`command`]: a Tauri command whose panic is the error its page is answered with (without it an async command
 //!   never answers, and one run on the main thread ends the app);
 //! - [`isolated`]: one item of many (a project of the bar, a file of a list) that fails left out, the others shown.
@@ -16,7 +16,7 @@ use std::io::Write;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::PathBuf;
 use std::pin::Pin;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Mutex, OnceLock, PoisonError};
 use std::task::{Context, Poll};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -29,6 +29,11 @@ static LOG: OnceLock<PathBuf> = OnceLock::new();
 static TELL: OnceLock<Tell> = OnceLock::new();
 /// the panics' log written one at a time
 static WRITING: Mutex<()> = Mutex::new(());
+/// The panics said while no page took them yet (an event then reaches none): kept for the first that does
+/// ([`untold`]); none once one has, each told as it happens from then on.
+static UNTOLD: Mutex<Option<Vec<String>>> = Mutex::new(Some(Vec::new()));
+/// the most kept for the first page
+const MOST_UNTOLD: usize = 20;
 
 /// Every panic from now on written to the log `log` (appended; its folder made), as well as said on stderr as
 /// before. To be called first thing, before any thread starts.
@@ -42,9 +47,16 @@ pub fn install(log: PathBuf) {
         let thread = std::thread::current().name().unwrap_or("unnamed").to_string();
         let stack = std::backtrace::Backtrace::force_capture();
         write(&format!("panic on thread {thread} at {place}: {message}\n{stack}"));
+        let logged = LOG.get().map(|l| format!(". Logged in {}", l.display())).unwrap_or_default();
+        let said = format!("{message} ({place}){logged}");
+        if let Some(kept) = UNTOLD.lock().unwrap_or_else(PoisonError::into_inner).as_mut() {
+            if kept.len() < MOST_UNTOLD {
+                kept.push(said);
+            }
+            return;
+        }
         // told from a thread of its own: the panic may have happened holding what telling needs
         if TELL.get().is_some() {
-            let said = format!("{message} ({place})");
             std::thread::spawn(move || {
                 if let Some(tell) = TELL.get() {
                     tell(said);
@@ -54,9 +66,16 @@ pub fn install(log: PathBuf) {
     }));
 }
 
-/// How a panic is told from now on (the windows of the app, once it has them): its message and where.
+/// How a panic is told once a page has taken the [`untold`] ones (the windows of the app): its message, where, and
+/// the log it is in.
 pub fn tell_with(tell: impl Fn(String) + Send + Sync + 'static) {
     let _ = TELL.set(Box::new(tell));
+}
+
+/// The panics said before now that no page has heard (those of the start), for the page in view to say; from now on
+/// each is told as it happens. The first call takes them all; the next have none.
+pub fn untold() -> Vec<String> {
+    UNTOLD.lock().unwrap_or_else(PoisonError::into_inner).take().unwrap_or_default()
 }
 
 /// The log of the panics, if [`install`] was given one.
@@ -66,7 +85,7 @@ pub fn log() -> Option<&'static PathBuf> {
 
 fn write(entry: &str) {
     let Some(log) = LOG.get() else { return };
-    let _one = WRITING.lock().unwrap_or_else(|e| e.into_inner());
+    let _one = WRITING.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some(dir) = log.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
@@ -160,7 +179,7 @@ mod tests {
     }
 
     #[test]
-    fn a_panic_of_any_thread_is_logged_and_told() {
+    fn a_panic_of_any_thread_is_logged_and_told_those_before_a_page_took_them_kept_for_it() {
         let log = std::env::temp_dir().join(format!("papers-guard-{}/panics.log", std::process::id()));
         install(log.clone());
         let (tx, rx) = std::sync::mpsc::channel();
@@ -168,6 +187,11 @@ mod tests {
         tell_with(move |what| {
             let _ = tx.lock().unwrap().send(what);
         });
+        // the start: no page has taken the panics yet, so they are kept for the first, with the log they are in
+        let _ = std::thread::spawn(|| panic!("a project of the bar unreadable")).join();
+        let kept = untold();
+        assert!(kept.iter().any(|k| k.starts_with("a project of the bar unreadable (") && k.contains(". Logged in ")), "{kept:?}");
+        assert!(untold().is_empty());
         let _ = std::thread::spawn(|| panic!("byte range starts at 8 but ends at 2")).join();
         // the other tests' panics told too (the hook is the process's): this one among them
         let told = std::iter::from_fn(|| rx.recv_timeout(std::time::Duration::from_secs(5)).ok())

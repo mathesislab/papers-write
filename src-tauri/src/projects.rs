@@ -40,6 +40,8 @@ pub struct Tile {
     missing: bool,
     /// the window's loose files (tabs of no project), not a project
     loose: bool,
+    /// the tooltip, where the name and the detail do not say enough (a folder not found: where it was)
+    tooltip: Option<String>,
 }
 
 /// The project of a window's document.
@@ -182,6 +184,7 @@ fn tile(root: &Path, current: bool) -> Tile {
             detail: detail(&project),
             missing: false,
             loose: false,
+            tooltip: None,
         },
         Err(_) => Tile {
             id: s(root),
@@ -192,6 +195,7 @@ fn tile(root: &Path, current: bool) -> Tile {
             detail: None,
             missing: true,
             loose: false,
+            tooltip: Some(format!("{}\nNot found: click to locate it", root.display())),
         },
     }
 }
@@ -262,6 +266,7 @@ pub async fn project_bar(app: AppHandle, window: Webview) -> Bar {
         detail: None,
         missing: false,
         loose: true,
+        tooltip: None,
     };
     let Some(project) = project else {
         // a tab of no project: the loose files of its window, their tile the current one
@@ -467,6 +472,23 @@ pub fn open_reporting(app: &AppHandle, root: &Path) {
     if let Err(e) = open(app, root) {
         sheet::tell(app, None, "Open Project", e, Level::Error);
     }
+}
+
+/// A tile whose folder is not found, clicked (or its Locate…): the folder it is now chosen, from the nearest folder
+/// still there; the project there in every place the app keeps it (the bar, Open Recent, its tabs), then opened.
+#[tauri::command]
+pub fn locate_project(app: AppHandle, root: String) {
+    let from = PathBuf::from(root);
+    let mut dialog = app.dialog().file().set_title(format!("Locate {}", folder_name(&from)));
+    if let Some(near) = from.ancestors().skip(1).find(|dir| dir.is_dir()) {
+        dialog = dialog.set_directory(near);
+    }
+    let handle = app.clone();
+    dialog.pick_folder(move |folder| {
+        let Some(to) = folder.and_then(|f| f.into_path().ok()).and_then(|f| f.canonicalize().ok()) else { return };
+        with_saved(&handle, |saved| *saved = saved.relocated(&from, &to));
+        open_reporting(&handle, &to);
+    });
 }
 
 /// The + of the project bar: Open Project….

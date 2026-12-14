@@ -280,6 +280,7 @@ pub fn run() {
             projects::create_project,
             projects::choose_in_project,
             projects::choose_project,
+            projects::locate_project,
             sidebar::project_files,
             sidebar::project_file_list,
             sidebar::search_project,

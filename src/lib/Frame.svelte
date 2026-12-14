@@ -179,21 +179,32 @@
   }
 
   /** A click on a tile: the current project's shows or hides the sidebar, another's switches the window to it (or
-   *  brings forward the window that shows it). */
+   *  brings forward the window that shows it); one whose folder is not found asks where it is now. */
   function switchProject(root: string) {
     barOpen = false;
+    if (missing(root)) return locate(root);
     if (root === projects.current?.root) return toggleSidebar();
     invoke("switch_project", { root }).catch((e) => onproblem(String(e)));
+  }
+
+  /** The tile of `root` is of a folder not found. */
+  const missing = (root: string) => projects.tiles.some((t) => t.id === root && t.missing);
+
+  /** A tile's folder not found: the folder it is now chosen (the project moved there). */
+  function locate(root: string) {
+    invoke("locate_project", { root }).catch((e) => onproblem(String(e)));
   }
 
   /** A right-click on a tile. */
   async function tileMenu(root: string) {
     // the loose files' tile: nothing of a project's
     if (!root) return;
-    const items = await Promise.all([
+    const close = () => MenuItem.new({ text: "Close Project", action: () => void invoke("close_project", { root }) });
+    // a folder not found: only where it went, or out of the bar
+    const items = missing(root) ? await Promise.all([MenuItem.new({ text: "Locate…", action: () => locate(root) }), close()]) : await Promise.all([
       MenuItem.new({ text: OPEN_FOLDER, action: () => void invoke("reveal", { path: root }).catch((e) => onproblem(String(e))) }),
       MenuItem.new({ text: "Project Settings…", action: () => (carding = root) }),
-      MenuItem.new({ text: "Close Project", action: () => void invoke("close_project", { root }) }),
+      close(),
     ]);
     await popupReleased(await Menu.new({ items }));
   }

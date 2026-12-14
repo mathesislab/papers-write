@@ -375,7 +375,7 @@ impl Project {
             let what = format!("the files of {}", node.path.display());
             papers_guard::isolated(what, || {
                 if node.kind == files::Kind::Folder {
-                    files::of_kind(&files::tree(&node.path), kind, &mut found);
+                    files::of_kind(&files::tree(&node.path, &[MANIFEST]), kind, &mut found);
                 } else {
                     files::of_kind(&[node], kind, &mut found);
                 }
@@ -414,7 +414,7 @@ impl Project {
 
     /// The files of the folder, as a tree.
     pub fn files(&self) -> Vec<Node> {
-        files::tree(&self.root)
+        files::tree(&self.root, &[MANIFEST])
     }
 
     /// The files linked from elsewhere; a relative path is from the folder,

@@ -3,7 +3,8 @@
 
 // the colours of a project, as Papers Write's have them: one palette for both apps
 pub use write_core::colour;
-pub mod files;
+// the files of a project, as Papers Write has them (review.toml left out, as write.toml is)
+pub use write_core::files;
 pub mod project;
 #[cfg(test)]
 mod properties;

@@ -13,15 +13,18 @@ export default defineConfig(() => ({
   // 1. prevent Vite from obscuring rust errors
   clearScreen: false,
   // 2. tauri expects a fixed port, fail if that port is not available
+  // Papers Write's components are served from the root of the repository
   server: {
-    port: 1420,
+    fs: { allow: ["../.."] },
+    // beside Papers Write's 1420 and 1421: both apps can run at once
+    port: 1422,
     strictPort: true,
     host: host || "127.0.0.1",
     hmr: host
       ? {
           protocol: "ws",
           host,
-          port: 1421,
+          port: 1423,
         }
       : undefined,
     watch: {

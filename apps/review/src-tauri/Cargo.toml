@@ -31,9 +31,9 @@ notify = "8"
 tauri-plugin-pdfkit = { git = "https://github.com/mathesislab/tauri-plugin-pdfkit", tag = "v0.7.1" }
 papers-review-core = { version = "0.1.0", path = "../crates/core" }
 # the windows and their tabs, as Papers Write has them
-papers-tabs = { git = "https://github.com/mathesislab/papers-write", tag = "v0.8.1" }
+papers-tabs = { path = "../../../crates/tabs" }
 # a panic logged, told, and kept to its command or item (papers-write's crates/guard)
-papers-guard = { git = "https://github.com/mathesislab/papers-write", tag = "v0.8.1" }
+papers-guard = { path = "../../../crates/guard" }
 # the references: the .bib files loaded and searched (papers-core, in papers-desktop), and where papers keeps its
 # library (papers-rs, at the commit papers-desktop builds with)
 papers-core = { git = "https://github.com/mathesislab/papers-desktop", tag = "v0.10.1" }

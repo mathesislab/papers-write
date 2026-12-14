@@ -23,7 +23,6 @@
     "@tauri-apps/api": "^2",
     "@tauri-apps/plugin-dialog": "^2.8.3",
     "@tauri-apps/plugin-opener": "^2",
-    "papers-write": "github:mathesislab/papers-write#v0.8.1",
     "tauri-plugin-pdfkit-api": "github:mathesislab/tauri-plugin-pdfkit#v0.7.1"
   },
   "devDependencies": {

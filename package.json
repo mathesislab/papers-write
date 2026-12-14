@@ -1,5 +1,8 @@
 {
   "name": "papers-write",
+  "workspaces": [
+    "apps/review"
+  ],
   "version": "0.8.1",
   "description": "Write papers in plain text: Markdown and LaTeX, cited from the papers library, built with texmark",
   "type": "module",
@@ -9,7 +12,8 @@
     "preview": "vite preview",
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
     "test": "node --test scripts/*.test.ts",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "review": "npm run tauri --workspace apps/review --"
   },
   "exports": {
     "./editor": {

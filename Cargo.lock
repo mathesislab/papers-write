@@ -3013,6 +3013,43 @@ dependencies = [
 ]
 
 [[package]]
+name = "papers-review"
+version = "0.7.0"
+dependencies = [
+ "notify",
+ "objc2-app-kit",
+ "objc2-foundation",
+ "objc2-web-kit",
+ "papers-core",
+ "papers-guard",
+ "papers-review-core",
+ "papers-rs",
+ "papers-tabs",
+ "proptest",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-dialog",
+ "tauri-plugin-opener",
+ "tauri-plugin-pdfkit",
+ "tauri-plugin-updater",
+ "tempfile",
+]
+
+[[package]]
+name = "papers-review-core"
+version = "0.1.0"
+dependencies = [
+ "papers-guard",
+ "proptest",
+ "serde",
+ "tempfile",
+ "thiserror 2.0.21",
+ "toml_edit 0.25.18+spec-1.1.0",
+]
+
+[[package]]
 name = "papers-rs"
 version = "0.1.0"
 source = "git+https://github.com/mathesislab/papers-rs?rev=40d17b600c18c1f615e256ea7969ebf1f56e1641#40d17b600c18c1f615e256ea7969ebf1f56e1641"

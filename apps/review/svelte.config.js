@@ -12,6 +12,11 @@ const config = {
     adapter: adapter({
       fallback: "index.html",
     }),
+    // Papers Write's components, from the root of the repository: one copy of each, built with this app
+    alias: {
+      "papers-write/project": "../../src/lib/project/index.ts",
+      "papers-write/editor": "../../src/lib/editor/index.ts",
+    },
   },
 };
 

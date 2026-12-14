@@ -46,8 +46,12 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm test
-      # the Tauri crate embeds ./build, so the frontend comes before clippy and the tests
+      # Papers Review (apps/review), with Papers Write's components from the root
+      - run: npm run check --workspace apps/review
+      - run: npm test --workspace apps/review
+      # the Tauri crates embed their ./build, so the frontends come before clippy and the tests
       - run: npm run build
+      - run: npm run build --workspace apps/review
 
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace

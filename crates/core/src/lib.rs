@@ -28,5 +28,8 @@ pub mod review;
 pub mod search;
 pub mod srcmap;
 
+#[cfg(test)]
+mod properties;
+
 pub use bib::{Cited, Error, cite, cited_keys, missing, unused};
 pub use refs::{Found, RefEntry, References, bibliography_of, project_library_of, sources_in, sources_of};

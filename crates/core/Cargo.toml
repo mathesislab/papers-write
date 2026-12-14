@@ -32,3 +32,7 @@ ignore = "0.4"
 globset = "0.4"
 # a .review file is a zip (as the updater's, in the lock already)
 zip = { version = "9", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+# properties of any text a user may have (properties.rs)
+proptest = "1"

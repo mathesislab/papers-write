@@ -1,7 +1,8 @@
 //! A project (a workspace): a folder with `write.toml`, which says what the files do not (the name, short name and
 //! colour, the main document, the build folder, what builds its Markdown, the library searched), or a folder opened
-//! as one (`set_opened`), which has no such file till a setting of it is changed. A document belongs to the project of
-//! the nearest folder above it that is either. The file is read as written; a change writes only its own keys, so the
+//! as one (`set_opened`: the project bar), which has no such file till a setting of it is changed. A document belongs to
+//! the project of the bar nearest above it, which claims all under it (a `write.toml` in a subfolder left aside), else
+//! to that of the nearest folder above it with a `write.toml`. The file is read as written; a change writes only its own keys, so the
 //! comments and the keys the app does not know stay.
 
 use std::fmt;
@@ -217,14 +218,16 @@ pub fn set_opened(folders: Vec<PathBuf>) {
     *OPENED.write().unwrap_or_else(|e| e.into_inner()) = folders;
 }
 
-/// The folder of the project `path` belongs to: the nearest folder that has a `write.toml` or was opened as a project,
-/// from the folder of `path` (or `path` itself, a folder) upwards.
+/// The folder of the project `path` belongs to, from the folder of `path` (or `path` itself, a folder) upwards: the
+/// nearest opened as a project (the bar), which claims all under it, a `write.toml` of a subfolder of it left aside
+/// (opened, that subfolder is the nearer); else the nearest that has a `write.toml`.
 pub fn find(path: &Path) -> Option<PathBuf> {
     let start = if path.is_dir() { path } else { path.parent()? };
     let opened = OPENED.read().unwrap_or_else(|e| e.into_inner());
     start
         .ancestors()
-        .find(|dir| dir.join(MANIFEST).is_file() || opened.iter().any(|o| o == dir))
+        .find(|dir| opened.iter().any(|o| o == dir))
+        .or_else(|| start.ancestors().find(|dir| dir.join(MANIFEST).is_file()))
         .map(Path::to_path_buf)
 }
 
@@ -761,7 +764,7 @@ mod tests {
     }
 
     #[test]
-    fn a_folder_opened_is_a_project_without_write_toml() {
+    fn a_folder_opened_is_a_project_without_write_toml_and_claims_all_under_it() {
         let root = std::env::temp_dir().join(format!("pw-opened-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(root.join("src/deep")).unwrap();
@@ -774,10 +777,14 @@ mod tests {
         let project = Project::of(&file).unwrap().unwrap();
         assert_eq!(project.main(), None);
         assert!(!root.join(MANIFEST).exists());
-        // a write.toml nearer the file wins
+        // the folder opened claims all under it: a write.toml nearer the file left aside, unless its folder is opened too
         fs::write(root.join("src/write.toml"), "").unwrap();
+        assert_eq!(find(&file), Some(root.clone()));
+        set_opened(vec![root.clone(), root.join("src")]);
         assert_eq!(find(&file), Some(root.join("src")));
+        // none opened: the nearest write.toml
         set_opened(Vec::new());
+        assert_eq!(find(&file), Some(root.join("src")));
         let _ = fs::remove_dir_all(&root);
     }
 

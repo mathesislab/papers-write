@@ -125,8 +125,17 @@
     noteTimer = setTimeout(() => (note = ""), 4000);
   }
 
+  /** the PDF of the page not known (an internal error), said in its place */
+  let unknown = $state("");
+
   async function ask() {
-    path = (await invoke<{ path: string | null }>("document")).path;
+    try {
+      path = (await invoke<{ path: string | null }>("document")).path;
+      unknown = "";
+    } catch (e) {
+      unknown = String(e);
+      opened.done();
+    }
   }
 
   function changed() {
@@ -230,6 +239,8 @@
           }}
         />
       {/key}
+    {:else if unknown}
+      <p class="unknown">This window's PDF could not be known: {unknown}</p>
     {/if}
   </div>
   <!-- the foot, as a text's: the project's build (Build With, Also Build on Save) and what runs in the background, so
@@ -283,5 +294,12 @@
     flex: 1;
     position: relative;
     min-height: 0;
+  }
+  .unknown {
+    margin: 3em auto;
+    max-width: 36em;
+    padding: 0 1em;
+    color: var(--error);
+    text-align: center;
   }
 </style>

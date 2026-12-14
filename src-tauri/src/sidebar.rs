@@ -90,7 +90,8 @@ pub async fn replace_in_project(app: AppHandle, query: Query, with: String, path
     tauri::async_runtime::spawn_blocking(move || {
         let (mut count, mut failed) = (0, Vec::new());
         for path in &paths {
-            match replace_in(&app, Path::new(path), &query, &with) {
+            // each file on its own: one that fails listed, the count of the others kept
+            match papers_guard::sync_result(&format!("replacing in {path}"), || replace_in(&app, Path::new(path), &query, &with)) {
                 Ok(n) => count += n,
                 Err(e) => failed.push(format!("{path}: {e}")),
             }

@@ -282,7 +282,8 @@ pub fn ready(app: &AppHandle) {
 
 pub fn open_files(app: &AppHandle, paths: &[PathBuf]) {
     for path in paths {
-        if let Err(e) = open_file(app, path) {
+        // each file on its own: one that fails told, the others opened
+        if let Err(e) = papers_guard::sync_result(&format!("opening {}", path.display()), || open_file(app, path)) {
             sheet::tell(app, None, "Open", e, Level::Error);
         }
     }

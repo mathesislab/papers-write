@@ -111,13 +111,18 @@ impl Review {
         // the bases the records were made on, each with its diff to the current text (made once, not per record)
         let mut bases: HashMap<&str, Option<(Diff, String)>> = HashMap::new();
         for h in self.records().filter_map(|r| r.base.as_deref()).filter(|h| *h != cur_hash) {
-            bases.entry(h).or_insert_with(|| self.base(h).map(|t| (Diff::new(&t, current_text), t)));
+            // a diff that fails: its records placed by their quote, as when the base is not there
+            bases.entry(h).or_insert_with(|| {
+                let t = self.base(h)?;
+                papers_guard::isolated(format!("the review's base {h}"), || Diff::new(&t, current_text)).map(|d| (d, t))
+            });
         }
 
         let mut items: Vec<Item> = self
             .records()
             .filter(|r| matches!(r.kind, Kind::Suggestion | Kind::Comment) && !newer.contains_key(r.id.as_str()))
-            .map(|r| {
+            // a record that cannot be placed left out, the others shown
+            .filter_map(|r| papers_guard::isolated(format!("the review's record {}", r.id), || {
                 let base = r.base.as_deref().and_then(|h| bases.get(h)?.as_ref()).map(|(d, t)| (t.as_str(), d));
                 let Carried { range, status, replacement } = carry(r, base, current_text, &cur_hash);
                 let state = match decisions.get(&r.id).and_then(|d| d.decision) {
@@ -140,7 +145,7 @@ impl Review {
                     replacement,
                     range,
                 }
-            })
+            }))
             .collect();
         items.sort_by_key(|a| (a.at.from, a.at.to, a.record.order_key()));
         items

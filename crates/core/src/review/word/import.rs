@@ -298,22 +298,29 @@ pub fn import(current: &str, docx_all_json: &str, docx_reject_text: &str, docx_a
     let mut spans: Vec<(Tracked, bool)> = std::mem::take(&mut stream.tracked).into_iter().map(|t| (t, false)).collect();
     let mut floor = 0;
     for h in hunks(&reject, &accept) {
-        let (old_words, new_words) = (words(&reject[h.old.clone()]), words(&accept[h.new.clone()]));
-        let old_text: Vec<&str> = pieces(&reject[h.old.clone()], &old_words);
-        let new_text: Vec<&str> = pieces(&accept[h.new.clone()], &new_words);
-        let (h, insert, author) = match glued(&spans, &reject[h.old.clone()], &accept[h.new.clone()]) {
-            Some((at, insert, k)) => {
-                spans[k].1 = true;
-                let h = Hunk { old: h.old.start + at.start..h.old.start + at.end, new: h.new.clone() };
-                (h, Some(insert), spans[k].0.author.clone())
+        // each on its own: one that cannot be placed said, the others imported
+        if papers_guard::isolated("a tracked change of the .docx", || {
+            let (old_words, new_words) = (words(&reject[h.old.clone()]), words(&accept[h.new.clone()]));
+            let old_text: Vec<&str> = pieces(&reject[h.old.clone()], &old_words);
+            let new_text: Vec<&str> = pieces(&accept[h.new.clone()], &new_words);
+            let (h, insert, author) = match glued(&spans, &reject[h.old.clone()], &accept[h.new.clone()]) {
+                Some((at, insert, k)) => {
+                    spans[k].1 = true;
+                    let h = Hunk { old: h.old.start + at.start..h.old.start + at.end, new: h.new.clone() };
+                    (h, Some(insert), spans[k].0.author.clone())
+                }
+                None => (h.clone(), None, author_of(&mut spans, &old_text, &new_text)),
+            };
+            match placed(&index, &reject, &accept, &h, floor, insert) {
+                Ok(s) => out.suggestions.push((author, s)),
+                Err(why) => out.unplaced.push(format!("{author}: {} ({why})", say_change(&reject[h.old.clone()], &accept[h.new.clone()]))),
             }
-            None => (h.clone(), None, author_of(&mut spans, &old_text, &new_text)),
-        };
-        match placed(&index, &reject, &accept, &h, floor, insert) {
-            Ok(s) => out.suggestions.push((author, s)),
-            Err(why) => out.unplaced.push(format!("{author}: {} ({why})", say_change(&reject[h.old.clone()], &accept[h.new.clone()]))),
+            floor = h.old.end;
+        })
+        .is_none()
+        {
+            out.unplaced.push("a tracked change that could not be read (left out)".into());
         }
-        floor = h.old.end;
     }
 
     // what was changed with tracking off
@@ -325,16 +332,23 @@ pub fn import(current: &str, docx_all_json: &str, docx_reject_text: &str, docx_a
         if let Some((rendered, list)) = renderings.iter().map(|r| (r, hunks(r, &reject))).min_by_key(|(_, hs)| hs.len()) {
             let mut floor = 0;
             for h in list {
-                let after_previous = std::mem::replace(&mut floor, h.old.end);
-                // punctuation and white space alone: what pandoc's plain text of the two differs in
-                if words(&rendered[h.old.clone()]).is_empty() && words(&reject[h.new.clone()]).is_empty() {
-                    continue;
-                }
-                match placed(&index, rendered, &reject, &h, after_previous, None) {
-                    // a change the tracked pass has is not found again
-                    Ok(s) if tracked.iter().any(|&(a, b)| (s.from < b && a < s.to) || (s.from, s.to) == (a, b)) => drop(s),
-                    Ok(s) => out.suggestions.push((who.to_string(), s)),
-                    Err(why) => out.unplaced.push(format!("{who}: {} ({why}; changed with tracking off)", say_change(&rendered[h.old.clone()], &reject[h.new.clone()]))),
+                // each on its own: one that cannot be placed said, the others imported
+                if papers_guard::isolated("a change of the .docx made with tracking off", || {
+                    let after_previous = std::mem::replace(&mut floor, h.old.end);
+                    // punctuation and white space alone: what pandoc's plain text of the two differs in
+                    if words(&rendered[h.old.clone()]).is_empty() && words(&reject[h.new.clone()]).is_empty() {
+                        return;
+                    }
+                    match placed(&index, rendered, &reject, &h, after_previous, None) {
+                        // a change the tracked pass has is not found again
+                        Ok(s) if tracked.iter().any(|&(a, b)| (s.from < b && a < s.to) || (s.from, s.to) == (a, b)) => drop(s),
+                        Ok(s) => out.suggestions.push((who.to_string(), s)),
+                        Err(why) => out.unplaced.push(format!("{who}: {} ({why}; changed with tracking off)", say_change(&rendered[h.old.clone()], &reject[h.new.clone()]))),
+                    }
+                })
+                .is_none()
+                {
+                    out.unplaced.push("a change made with tracking off that could not be read (left out)".into());
                 }
             }
         }
@@ -342,23 +356,30 @@ pub fn import(current: &str, docx_all_json: &str, docx_reject_text: &str, docx_a
 
     // the comments
     for c in &stream.comments {
-        let (to, from) = (c.to.max(c.from), c.from);
-        let at = |i: usize| stream.words[i].as_str();
-        let exact: Vec<&str> = (from..to).map(at).collect();
-        let prefix: Vec<&str> = (from.saturating_sub(CONTEXT)..from).map(at).collect();
-        let suffix: Vec<&str> = (to..(to + CONTEXT).min(stream.words.len())).map(at).collect();
-        match index.locate(&exact, &prefix, &suffix) {
-            Some(span) => {
-                let range = if span.0 == span.1 {
-                    let p = index.point(span.0, "");
-                    p..p
-                } else {
-                    index.bytes(span)
-                };
-                let record = NewRecord::comment(utf16_of(current, range.start), utf16_of(current, range.end), c.text.clone());
-                out.comments.push((c.author.clone(), record));
+        // each on its own: one that cannot be placed said, the others imported
+        if papers_guard::isolated(format!("the comment of {}", c.author), || {
+            let (to, from) = (c.to.max(c.from), c.from);
+            let at = |i: usize| stream.words[i].as_str();
+            let exact: Vec<&str> = (from..to).map(at).collect();
+            let prefix: Vec<&str> = (from.saturating_sub(CONTEXT)..from).map(at).collect();
+            let suffix: Vec<&str> = (to..(to + CONTEXT).min(stream.words.len())).map(at).collect();
+            match index.locate(&exact, &prefix, &suffix) {
+                Some(span) => {
+                    let range = if span.0 == span.1 {
+                        let p = index.point(span.0, "");
+                        p..p
+                    } else {
+                        index.bytes(span)
+                    };
+                    let record = NewRecord::comment(utf16_of(current, range.start), utf16_of(current, range.end), c.text.clone());
+                    out.comments.push((c.author.clone(), record));
+                }
+                None => out.unplaced.push(format!("{}: comment “{}” on “{}” (its place is not found in the text)", c.author, short(&c.text), short(&exact.join(" ")))),
             }
-            None => out.unplaced.push(format!("{}: comment “{}” on “{}” (its place is not found in the text)", c.author, short(&c.text), short(&exact.join(" ")))),
+        })
+        .is_none()
+        {
+            out.unplaced.push(format!("{}: comment “{}” that could not be read (left out)", c.author, short(&c.text)));
         }
     }
     out

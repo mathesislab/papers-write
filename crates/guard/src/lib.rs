@@ -4,11 +4,13 @@
 //! - [`install`]: every panic written to the app's log (where, what, the stack) and told (`tell`: the windows show
 //!   it), whatever thread it happens on;
 //! - [`command`]: a Tauri command whose panic is the error its page is answered with (without it an async command
-//!   never answers, and one run on the main thread ends the app).
+//!   never answers, and one run on the main thread ends the app);
+//! - [`isolated`]: one item of many (a project of the bar, a file of a list) that fails left out, the others shown.
 //!
 //! A panic stays a bug to fix: this only makes it seen and its harm small.
 
 use std::any::Any;
+use std::fmt::Display;
 use std::future::Future;
 use std::io::Write;
 use std::panic::{self, AssertUnwindSafe};
@@ -108,6 +110,14 @@ pub async fn run_result<T, E: From<String>>(what: &str, f: impl Future<Output = 
     run(what, f).await.unwrap_or_else(|e| Err(E::from(e)))
 }
 
+/// One item of many: `f`, or none when it panicked (logged and told by the hook, `what` saying which item), the
+/// others going on without it.
+pub fn isolated<T>(what: impl Display, f: impl FnOnce() -> T) -> Option<T> {
+    panic::catch_unwind(AssertUnwindSafe(f))
+        .map_err(|p| write(&format!("{what}: left out ({})", message_of(p.as_ref()))))
+        .ok()
+}
+
 /// A future whose panic, at any of its polls, is its output (`Err`), not the end of its task.
 struct CatchUnwind<F>(Pin<Box<F>>);
 
@@ -128,37 +138,25 @@ impl<F: Future> Future for CatchUnwind<F> {
 mod tests {
     use super::*;
 
-    fn quiet<T>(f: impl FnOnce() -> T) -> T {
-        let before = panic::take_hook();
-        panic::set_hook(Box::new(|_| {}));
-        let out = f();
-        panic::set_hook(before);
-        out
-    }
-
     #[test]
     fn a_panic_is_the_error() {
-        quiet(|| {
-            assert_eq!(sync("ok", || 3), Ok(3));
-            let e = sync("broken", || -> u8 { panic!("byte range starts at 8 but ends at 2") }).unwrap_err();
-            assert!(e.starts_with("Internal error in broken: byte range starts at 8"), "{e}");
-            let r: Result<u8, String> = sync_result("r", || Err("its own".into()));
-            assert_eq!(r, Err("its own".into()));
-            let r: Result<u8, String> = sync_result("r", || panic!("boom"));
-            assert!(r.unwrap_err().contains("boom"));
-        });
+        assert_eq!(sync("ok", || 3), Ok(3));
+        let e = sync("broken", || -> u8 { panic!("byte range starts at 8 but ends at 2") }).unwrap_err();
+        assert!(e.starts_with("Internal error in broken: byte range starts at 8"), "{e}");
+        let r: Result<u8, String> = sync_result("r", || Err("its own".into()));
+        assert_eq!(r, Err("its own".into()));
+        let r: Result<u8, String> = sync_result("r", || panic!("boom"));
+        assert!(r.unwrap_err().contains("boom"));
     }
 
     #[test]
     fn a_panic_of_a_future_is_its_error() {
-        quiet(|| {
-            let waker = std::task::Waker::noop();
-            let mut cx = Context::from_waker(waker);
-            let mut f = Box::pin(run("later", async { panic!("in a task") }));
-            let Poll::Ready(out) = f.as_mut().poll(&mut cx) else { panic!("not ready") };
-            let out: Result<(), String> = out;
-            assert!(out.unwrap_err().contains("in a task"));
-        });
+        let waker = std::task::Waker::noop();
+        let mut cx = Context::from_waker(waker);
+        let mut f = Box::pin(run("later", async { panic!("in a task") }));
+        let Poll::Ready(out) = f.as_mut().poll(&mut cx) else { panic!("not ready") };
+        let out: Result<(), String> = out;
+        assert!(out.unwrap_err().contains("in a task"));
     }
 
     #[test]
@@ -171,10 +169,18 @@ mod tests {
             let _ = tx.lock().unwrap().send(what);
         });
         let _ = std::thread::spawn(|| panic!("byte range starts at 8 but ends at 2")).join();
-        let told = rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
-        assert!(told.starts_with("byte range starts at 8 but ends at 2 ("), "{told}");
+        // the other tests' panics told too (the hook is the process's): this one among them
+        let told = std::iter::from_fn(|| rx.recv_timeout(std::time::Duration::from_secs(5)).ok())
+            .find(|t| t.contains("8 but ends at 2"));
+        assert!(told.is_some_and(|t| t.starts_with("byte range starts at 8 but ends at 2 (")));
         let written = std::fs::read_to_string(&log).unwrap();
         assert!(written.contains("byte range starts at 8 but ends at 2"), "{written}");
         let _ = std::fs::remove_dir_all(log.parent().unwrap());
+    }
+
+    #[test]
+    fn one_item_left_out_the_others_kept() {
+        let items: Vec<u8> = [1u8, 0, 4].iter().filter_map(|&n| isolated(format!("item {n}"), || 8 / n)).collect();
+        assert_eq!(items, [8, 2]);
     }
 }

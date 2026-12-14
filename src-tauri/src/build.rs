@@ -539,7 +539,8 @@ fn mark_markdown_lines(errors: &mut [LatexError], markdown: &str, tex: &str) {
     for e in errors {
         let Some(n) = e.line else { continue };
         let text = tex_lines.get((n as usize).wrapping_sub(1)).copied().or(e.context.as_deref());
-        e.md_line = text.and_then(|t| write_core::srcmap::markdown_line(markdown, t));
+        // a line that cannot be matched: the error without it, the build's status kept
+        e.md_line = text.and_then(|t| papers_guard::isolated(format!("the build error at line {n}"), || write_core::srcmap::markdown_line(markdown, t)).flatten());
     }
 }
 

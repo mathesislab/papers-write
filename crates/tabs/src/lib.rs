@@ -414,7 +414,8 @@ fn host(app: &AppHandle) -> &dyn Host {
 
 fn with_tabs<T>(app: &AppHandle, f: impl FnOnce(&mut HashMap<String, Win>) -> T) -> T {
     let state = app.state::<Tabs>();
-    let mut windows = state.windows.lock().unwrap();
+    // a panic while it was held (a command's, an item's: papers-guard) leaves it as it was, not unusable for good
+    let mut windows = state.windows.lock().unwrap_or_else(|e| e.into_inner());
     f(&mut windows)
 }
 
@@ -1915,6 +1916,11 @@ fn restore_project(app: &AppHandle, root: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// A project of the windows opened again at the start, on its own: should it fail, the others still open.
+fn restored(app: &AppHandle, root: &Path, target: Target) -> Result<(), String> {
+    papers_guard::sync_result(&format!("opening {} again", root.display()), || show_project(app, root, target))
+}
+
 /// The windows open as the app last quit, opened again, each project with its tabs, the one shown first in front;
 /// whether any was.
 pub fn restore(app: &AppHandle) -> bool {
@@ -1929,7 +1935,7 @@ pub fn restore(app: &AppHandle) -> bool {
         let window = match projects.split_first() {
             Some((first, rest)) => {
                 // the first in a new window, the others behind it in the same window, the first shown last
-                if let Err(e) = show_project(app, first, Target::New) {
+                if let Err(e) = restored(app, first, Target::New) {
                     eprintln!("{e}");
                     continue;
                 }
@@ -1937,11 +1943,11 @@ pub fn restore(app: &AppHandle) -> bool {
                     continue;
                 };
                 for project in rest.iter().rev() {
-                    if let Err(e) = show_project(app, project, Target::Window(window.clone())) {
+                    if let Err(e) = restored(app, project, Target::Window(window.clone())) {
                         eprintln!("{e}");
                     }
                 }
-                let _ = show_project(app, first, Target::Window(window.clone()));
+                let _ = restored(app, first, Target::Window(window.clone()));
                 window
             }
             // a window of loose files only

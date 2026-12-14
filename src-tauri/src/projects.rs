@@ -181,7 +181,8 @@ fn tile(root: &Path, current: bool) -> Tile {
             short: project.manifest.short.clone(),
             colour: colour_of(&project),
             current,
-            detail: detail(&project),
+            // its words and suggestions counted apart: should that fail, the tile is still there, without them
+            detail: papers_guard::isolated(format!("the project bar: {}", root.display()), || detail(&project)).flatten(),
             missing: false,
             loose: false,
             tooltip: None,

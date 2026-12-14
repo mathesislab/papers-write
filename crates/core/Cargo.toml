@@ -10,6 +10,8 @@ license = "MIT"
 name = "write_core"
 
 [dependencies]
+# one record, one file of many that fails left out, the others kept (papers-guard)
+papers-guard = { version = "0.1.0", path = "../guard" }
 serde = { version = "1", features = ["derive"] }
 # the references: the .bib files loaded and searched (papers-core, in papers-desktop), and where papers keeps its
 # library (papers-rs, at the commit papers-desktop builds with)

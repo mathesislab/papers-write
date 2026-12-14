@@ -135,7 +135,8 @@ pub fn list(root: &Path) -> (Vec<Profile>, Vec<String>) {
     paths.sort();
     let (mut profiles, mut wrong) = (Vec::new(), Vec::new());
     for path in paths {
-        match read(&path) {
+        let read = papers_guard::isolated(format!("the profile {}", path.display()), || read(&path));
+        match read.unwrap_or_else(|| Err(format!("{}: could not be read", path.display()))) {
             Ok(p) => profiles.push(p),
             Err(e) => wrong.push(e),
         }

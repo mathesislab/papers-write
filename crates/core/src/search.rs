@@ -96,7 +96,8 @@ pub fn search(root: &Path, q: &Query, most: usize) -> Result<Vec<FileHits>, Stri
             break;
         }
         let Some(text) = read(&path) else { continue };
-        let hits = hits(&re, &text, left);
+        // a file whose matches cannot be cut out left out, the others searched
+        let hits = papers_guard::isolated(format!("the search in {}", path.display()), || hits(&re, &text, left)).unwrap_or_default();
         if !hits.is_empty() {
             left -= hits.len();
             found.push(FileHits { path, hits });

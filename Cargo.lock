@@ -3042,6 +3042,7 @@ dependencies = [
  "globset",
  "ignore",
  "papers-core",
+ "papers-guard",
  "papers-rs",
  "regex",
  "serde",

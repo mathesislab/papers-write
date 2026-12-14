@@ -23,6 +23,7 @@ const TIMEOUT: Duration = Duration::from_secs(20);
 /// The paper (points): A4.
 const PAPER: (f64, f64) = (595.28, 841.89);
 /// The margins of the paper (points): 2 cm.
+#[cfg(target_os = "macos")]
 const MARGIN: f64 = 56.7;
 
 /// An export waiting for its hidden window: the HTML to print, the file to print it to, and where to tell

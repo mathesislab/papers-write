@@ -175,5 +175,5 @@ pub fn new_markdown_file(app: AppHandle, folder: String, name: String) -> Result
 /// A file or folder moved to the Trash. A window that shows a file of it keeps its text: the file is gone from disk.
 #[papers_guard::command]
 pub fn trash_path(path: String) -> Result<(), String> {
-    crate::trash::trash(Path::new(&path))
+    papers_app::trash::trash(Path::new(&path))
 }

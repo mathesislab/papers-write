@@ -27,15 +27,13 @@ mod spelling;
 mod state;
 mod tabs;
 mod undo;
-mod trash;
-mod update;
 mod printpdf;
 mod watch;
 mod watchdog;
 mod zen;
 
 use tauri::{AppHandle, DragDropEvent, Manager, RunEvent, State, WebviewEvent, WindowEvent};
-use update::{Available, Installed, Updates};
+use papers_app::update::{self, Available, Installed, Updates};
 
 /// Look for an update now.
 #[papers_guard::command]
@@ -119,7 +117,7 @@ pub fn run() {
             app.manage(Updates::new(app.handle()));
             app.set_menu(menu::build(app.handle())?)?;
             app.on_menu_event(menu::on_event);
-            update::watch(app.handle());
+            update::watch(app.handle(), |_| crate::settings::get().check_updates);
             // after an update, the Settings window tells of it
             if app.state::<Updates>().installed().is_some() {
                 settings::show(app.handle(), Some("updates"));

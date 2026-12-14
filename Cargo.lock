@@ -2985,6 +2985,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "papers-app"
+version = "0.1.0"
+dependencies = [
+ "objc2-foundation",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-plugin-updater",
+]
+
+[[package]]
 name = "papers-core"
 version = "0.10.1"
 source = "git+https://github.com/mathesislab/papers-desktop?tag=v0.10.1#be12495fd87ed6b9e4e4600780d9b9f4f3b22a8b"
@@ -3020,6 +3031,7 @@ dependencies = [
  "objc2-app-kit",
  "objc2-foundation",
  "objc2-web-kit",
+ "papers-app",
  "papers-core",
  "papers-guard",
  "papers-review-core",
@@ -3091,6 +3103,7 @@ dependencies = [
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",
+ "papers-app",
  "papers-core",
  "papers-guard",
  "papers-tabs",

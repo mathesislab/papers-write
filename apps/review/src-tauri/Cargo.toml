@@ -34,6 +34,8 @@ papers-review-core = { version = "0.1.0", path = "../crates/core" }
 papers-tabs = { path = "../../../crates/tabs" }
 # a panic logged, told, and kept to its command or item (papers-write's crates/guard)
 papers-guard = { path = "../../../crates/guard" }
+# the updates and the Trash, as both apps have them
+papers-app = { path = "../../../crates/app" }
 # the references: the .bib files loaded and searched (papers-core, in papers-desktop), and where papers keeps its
 # library (papers-rs, at the commit papers-desktop builds with)
 papers-core = { git = "https://github.com/mathesislab/papers-desktop", tag = "v0.10.1" }

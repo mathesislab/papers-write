@@ -259,7 +259,7 @@ pub fn begin(app: &AppHandle, pdf: PathBuf) {
 pub fn undo(app: &AppHandle, root: &Path, pdf: &Path) {
     app.state::<AppState>().saved.locked().tabs.remove(root);
     if holds_only(root, pdf)
-        && let Err(e) = crate::trash::trash(root)
+        && let Err(e) = papers_app::trash::trash(root)
     {
         eprintln!("{e}");
     }

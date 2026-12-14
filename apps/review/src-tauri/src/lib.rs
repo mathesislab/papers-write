@@ -13,8 +13,6 @@ mod refs;
 mod review;
 mod settings;
 mod state;
-mod trash;
-mod update;
 mod windows;
 
 use std::collections::HashMap;
@@ -29,7 +27,7 @@ use tauri::{AppHandle, Emitter, Manager, RunEvent, State, Webview, WindowEvent};
 
 use settings::Settings;
 use state::Saved;
-use update::{Available, Installed, Updates};
+use papers_app::update::{self, Available, Installed, Updates};
 
 pub struct AppState {
     /// the projects open, by their folder
@@ -702,7 +700,7 @@ fn trash(app: AppHandle, webview: Webview, path: PathBuf) -> Result<(), String> 
     if path == root || !path.starts_with(&root) {
         return Err(format!("{}: not a file of the project", path.display()));
     }
-    trash::trash(&path)?;
+    papers_app::trash::trash(&path)?;
     windows::close_under(&app, &root, &path);
     windows::changed(&app, &root);
     Ok(())
@@ -797,7 +795,7 @@ pub fn run() {
             app.set_menu(menu::build(app.handle())?)?;
             app.on_menu_event(menu::on_event);
             windows::reopen(app.handle());
-            update::watch(app.handle());
+            update::watch(app.handle(), |app| app.state::<AppState>().settings.locked().check_updates);
             // after an update, the Settings window tells of it
             if app.state::<Updates>().installed().is_some() {
                 windows::show_settings(app.handle(), Some("updates"));

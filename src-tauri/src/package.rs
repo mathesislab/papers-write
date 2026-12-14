@@ -220,7 +220,7 @@ pub fn sweep(app: &AppHandle) {
     std::thread::spawn(move || {
         let open = documents::open_paths(&app);
         for home in package::unused_unpacked(&root, std::time::SystemTime::now(), KEEP, &open) {
-            if let Err(e) = crate::trash::trash(&home) {
+            if let Err(e) = papers_app::trash::trash(&home) {
                 eprintln!("{e}");
             }
         }

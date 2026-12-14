@@ -1,9 +1,9 @@
-//! Updates of the app: looked for now and then, installed when asked (as Papers Review has them). The release's
-//! `latest.json` says the version and where its signed files are (docs/releasing.md).
+//! Updates of the app: looked for now and then, installed when asked. The release's `latest.json` (Papers Review's
+//! `latest-review.json`) says the version and where its signed files are (docs/releasing.md).
 
 use std::fs;
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -36,6 +36,11 @@ pub struct Installed {
 }
 
 impl Updates {
+    /// The update found, whether or not a panic poisoned its lock.
+    fn found(&self) -> MutexGuard<'_, Option<Update>> {
+        self.found.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// The updates of this start: the note of an update installed for this
     /// version is read once, then dropped.
     pub fn new(app: &AppHandle) -> Self {
@@ -51,7 +56,7 @@ impl Updates {
     }
 
     pub fn available(&self) -> Option<Available> {
-        self.found.lock().unwrap().as_ref().map(|u| Available {
+        self.found().as_ref().map(|u| Available {
             version: u.version.clone(),
         })
     }
@@ -81,7 +86,7 @@ pub async fn check(app: &AppHandle) -> Result<Option<Available>, String> {
     let updater = app.updater().map_err(|e| e.to_string())?;
     let update = updater.check().await.map_err(|e| e.to_string())?;
     let updates = app.state::<Updates>();
-    *updates.found.lock().unwrap() = update;
+    *updates.found() = update;
     let available = updates.available();
     let _ = app.emit("update", &available);
     Ok(available)
@@ -90,7 +95,7 @@ pub async fn check(app: &AppHandle) -> Result<Option<Available>, String> {
 /// Download the update found and install it, telling the progress
 /// (bytes so far, and in all), then start the new version, which shows it.
 pub async fn install(app: &AppHandle) -> Result<(), String> {
-    let update = app.state::<Updates>().found.lock().unwrap().take();
+    let update = app.state::<Updates>().found().take();
     let update = update.ok_or("no update to install")?;
     let mut downloaded = 0;
     let progress = |chunk: usize, total: Option<u64>| {
@@ -106,21 +111,21 @@ pub async fn install(app: &AppHandle) -> Result<(), String> {
         from: update.current_version.clone(),
     };
     if let Err(e) = leave(app, &installed) {
-        eprintln!("papers-write: cannot leave the note of the update: {e}");
+        eprintln!("{}: cannot leave the note of the update: {e}", app.package_info().name);
     }
     app.restart()
 }
 
-/// Look for updates now and then, unless the settings say not to.
-pub fn watch(app: &AppHandle) {
+/// Look for updates now and then, unless the settings say not to (`wanted`, asked each time).
+pub fn watch(app: &AppHandle, wanted: impl Fn(&AppHandle) -> bool + Send + 'static) {
     let app = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(FIRST);
         loop {
-            if crate::settings::get().check_updates
+            if wanted(&app)
                 && let Err(e) = tauri::async_runtime::block_on(check(&app))
             {
-                eprintln!("papers-write: cannot look for updates: {e}");
+                eprintln!("{}: cannot look for updates: {e}", app.package_info().name);
             }
             std::thread::sleep(EVERY);
         }

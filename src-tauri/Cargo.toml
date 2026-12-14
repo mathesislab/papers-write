@@ -34,6 +34,8 @@ papers-write-core = { version = "0.1.0", path = "../crates/core" }
 papers-tabs = { version = "0.1.0", path = "../crates/tabs" }
 # a panic logged, told, and kept to its command or item
 papers-guard = { version = "0.1.0", path = "../crates/guard" }
+# the updates and the Trash, as both apps have them
+papers-app = { path = "../crates/app" }
 # the .bib files watched (papers-core, as papers-write-core has it)
 papers-core = { git = "https://github.com/mathesislab/papers-desktop", tag = "v0.10.1" }
 

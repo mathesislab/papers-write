@@ -7,6 +7,7 @@ members = [
   "crates/tabs",
   "crates/guard",
   "crates/guard/macros",
+  "crates/app",
   # Papers Review: its app and its projects (review.toml)
   "apps/review/src-tauri",
   "apps/review/crates/core",

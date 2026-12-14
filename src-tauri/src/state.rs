@@ -96,6 +96,12 @@ impl Saved {
         self.bar.retain(|b| b != root);
     }
 
+    /// A project merged into the one around it (nested.rs): out of the bar and Open Recent, its folder no project now.
+    pub fn merged(&mut self, root: &Path) {
+        self.bar.retain(|b| b != root);
+        self.recent.retain(|r| r != root);
+    }
+
     /// What is kept, with a project's folder moved from `from` to `to` (a tile's Locate…): every path at or under
     /// `from`, in every field (the bar, Open Recent, the tabs, the windows, a file's PDF or build), at or under `to`.
     /// What `to` already had of its own (a key of a map, an item of a list) is kept rather than the moved one.

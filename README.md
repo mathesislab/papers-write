@@ -212,7 +212,11 @@ them) are proposed upstream; until they are released,
   the paper-draft skeleton, with title, authors, date, bibliography and the
   journal to choose, and the headings of the sections), and Create writes
   `write.toml` (Cancel leaves nothing). A document in the folder of a project,
-  or below it, belongs to it: its window shows the project bar at the left, a
+  or below it, belongs to it; a project in the bar claims all under it, even a
+  subfolder with a `write.toml` of its own (an older project there), and as it
+  joins the bar it offers to merge such a project into it (its main documents,
+  build folder, notes and library come along; where both are set differently
+  you choose whose; its `write.toml` goes to the Trash). Its window shows the project bar at the left, a
   tile per project in its colour with its short name (else its initials), the
   main document's words and its open suggestions ("6.2k words", "3 open"),
   the current one marked (and, if Settings ▸ Window says so, a thin bar in the

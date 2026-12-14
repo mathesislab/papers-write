@@ -13,7 +13,8 @@ use tauri::{AppHandle, Emitter, Manager, Webview};
 use crate::sheet::{self, Level};
 use tauri_plugin_dialog::DialogExt;
 use write_core::colour::Colour;
-use write_core::project::{self, Manifest, Project};
+use write_core::nested::{self, Prefer};
+use write_core::project::{self, MANIFEST, Manifest, Project};
 use write_core::review::{Kind, Review, State};
 
 use crate::documents;
@@ -463,9 +464,72 @@ pub fn open(app: &AppHandle, root: &Path) -> Result<(), String> {
         return Err(format!("{}: not a folder", root.display()));
     }
     let project = Project::read(&root).map_err(|e| e.to_string())?;
-    with_saved(app, |saved| saved.opened(&root));
+    let joined = with_saved(app, |saved| {
+        let joined = !saved.bar.contains(&root);
+        saved.opened(&root);
+        joined
+    });
     changed(app);
-    crate::tabs::show_project(app, &project.root, crate::tabs::Target::Front)
+    crate::tabs::show_project(app, &project.root, crate::tabs::Target::Front)?;
+    // into the bar now: the projects inside it offered to be merged into it, one by one
+    if joined {
+        offer_merges(app, root.clone(), nested::nested(&root));
+    }
+    Ok(())
+}
+
+/// The projects inside `root` (`inner`, a `write.toml` of their own) offered to be merged into it, the last first:
+/// what it says taken by `root`'s `write.toml`, its own to the Trash, its tile closed. What both say differently is
+/// kept as one of them has it, as asked.
+fn offer_merges(app: &AppHandle, root: PathBuf, mut inner: Vec<PathBuf>) {
+    let Some(next) = inner.pop() else { return };
+    let (Ok(outer), Ok(project)) = (Project::read(&root), Project::read(&next)) else {
+        return offer_merges(app, root, inner);
+    };
+    let plan = nested::merge(&outer, &project, Prefer::Outer);
+    let (name, here) = (outer.name(), next.strip_prefix(&root).unwrap_or(&next).display().to_string());
+    let mut message = format!(
+        "{here}, inside {name}, has a write.toml of its own: an older project. Merge it into {name}? Its main \
+         documents, build folder, notes and library come along; its write.toml goes to the Trash."
+    );
+    if !plan.differing.is_empty() {
+        message += &format!("\n\nSet differently: {}.", plan.differing.join("; "));
+    }
+    if !plan.left.is_empty() {
+        message += &format!("\n\nNot merged: {}, which run in its folder.", plan.left.join("; "));
+    }
+    let (ours, theirs) = (format!("Merge, Keep {name}'s"), format!("Merge, Keep {here}'s"));
+    let buttons: Vec<&str> = if plan.differing.is_empty() { vec!["Merge", "Don't Merge"] } else { vec![&ours, &theirs, "Don't Merge"] };
+    let handle = app.clone();
+    let (ours2, theirs2) = (ours.clone(), theirs.clone());
+    sheet::ask_then(app, None, "Project Inside", message, Level::Info, &buttons, move |pressed| {
+        let prefer = match pressed.as_deref() {
+            Some(b) if b == "Merge" || b == ours2 => Some(Prefer::Outer),
+            Some(b) if b == theirs2 => Some(Prefer::Inner),
+            _ => None,
+        };
+        if let Some(prefer) = prefer
+            && let Err(e) = merge_into(&handle, &root, &next, prefer)
+        {
+            sheet::tell(&handle, None, "Merge Projects", e, Level::Error);
+        }
+        offer_merges(&handle, root, inner);
+    });
+}
+
+/// The project at `inner` merged into the one at `root` around it: `root`'s `write.toml` written, `inner`'s to the
+/// Trash, `inner` out of the bar and Open Recent and its tile closed (its files `root`'s from now on).
+fn merge_into(app: &AppHandle, root: &Path, inner: &Path, prefer: Prefer) -> Result<(), String> {
+    let mut outer = Project::read(root).map_err(|e| e.to_string())?;
+    let project = Project::read(inner).map_err(|e| e.to_string())?;
+    outer.set(&nested::merge(&outer, &project, prefer).manifest).map_err(|e| e.to_string())?;
+    papers_app::trash::trash(&inner.join(MANIFEST))?;
+    with_saved(app, |saved| saved.merged(inner));
+    if crate::tabs::window_of_project(app, inner).is_some() {
+        documents::close_project(app.clone(), inner.to_string_lossy().into_owned())?;
+    }
+    changed(app);
+    Ok(())
 }
 
 /// A project of Open Recent opened as Open Project… opens one; what went wrong is told in a dialog.

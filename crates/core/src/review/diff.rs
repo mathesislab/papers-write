@@ -162,6 +162,34 @@ mod tests {
         assert_eq!(&b[h[0].new.clone()], "irreversibly");
     }
 
+    /// `b`, made of `a` with the hunks applied; the hunks in order and apart in both texts.
+    fn applied(a: &str, b: &str, h: &[Hunk]) -> String {
+        let (mut out, mut at, mut at_new) = (String::new(), 0, 0);
+        for hunk in h {
+            assert!(at <= hunk.old.start && at_new <= hunk.new.start, "{a:?} -> {b:?}: {h:?}");
+            out += &a[at..hunk.old.start];
+            out += &b[hunk.new.clone()];
+            (at, at_new) = (hunk.old.end, hunk.new.end);
+        }
+        out + &a[at..]
+    }
+
+    #[test]
+    fn hunks_in_order_whatever_the_texts() {
+        // similar 2's Myers put an insertion after a deletion at the deletion's start ("!!,," to ",;,,"): the hunks
+        // out of order, and the white-space cleanup slicing backwards (a panic, the project bar never told)
+        let a = "!!,,";
+        let b = ",;,,";
+        assert_eq!(applied(a, b, &hunks(a, b)), b);
+        // every text of four tokens of three, to every other
+        let texts: Vec<String> = (0..81).map(|mut k| (0..4).map(|_| (["!", ",", " "][k % 3], k /= 3).0).collect()).collect();
+        for a in &texts {
+            for b in &texts {
+                assert_eq!(applied(a, b, &hunks(a, b)), *b);
+            }
+        }
+    }
+
     #[test]
     fn changes_across_a_space_are_one_hunk() {
         let a = "we saw a big drop here";

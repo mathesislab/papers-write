@@ -89,6 +89,7 @@
     type Mark,
     setRendered,
     keepPlace as keepEditorPlace,
+    toFile,
   } from "papers-write/editor";
   import Build from "$lib/Build.svelte";
   import Exchange from "$lib/Exchange.svelte";
@@ -343,6 +344,7 @@
   function changed(text: string) {
     typed = text;
     if (previewing || previewTab || rendering) later();
+    if (previewing || previewTab) void quickPreview();
     session.reload(500);
     // the file is written half a second after the typing stops
     gitbar?.refresh(1500);
@@ -352,22 +354,91 @@
   let waiting: ReturnType<typeof setTimeout> | undefined;
   let following: ReturnType<typeof setTimeout> | undefined;
 
-  /** The preview asked for after the typing stops. */
-  function later() {
+  /** measuring (`measure`, side `race`): the whole runs not delayed, so that they end while letters are typed */
+  let hurried = false;
+  /** how long the last whole run of the preview took (ms) */
+  let wholeTook = 0;
+  /** The preview asked for after the typing stops: `unhurried`, once the block being typed shows as typed already
+   *  (`quickPreview`), so that the whole text is not made again at each short pause: after twice the time a whole run
+   *  takes (a slow computer, a long text: a longer pause). */
+  function later(unhurried = false) {
     clearTimeout(waiting);
-    waiting = setTimeout(refresh, 300);
+    waiting = setTimeout(refresh, unhurried && !hurried ? Math.min(Math.max(300, 2 * wholeTook), 8000) : 300);
   }
 
   /** the text a deck of slides (slides.ts): its preview numbers them */
   let deck = $state<{ deck: "headings" | "rules"; first: number } | null>(null);
   /** the preview's tab was behind when the text changed: its preview is to make when it shows */
   let stale = false;
+  /** What the preview shown was made of (the last whole run): the text sent (the file's) and where its blocks are in
+   *  it; and each block of it made on its own, as `quickPreview` asks them (`alone`). */
+  let whole: { text: string; blocks: { from: number; to: number }[]; alone: Map<number, string> } | null = null;
+  /** the block the preview's tab is to keep at the next text sent (`hold`) */
+  let holding: number | null = null;
+  /** The block being typed, when the text has as many blocks as `count`: its index and its text. */
+  function quickAt(view: EditorView, count: number) {
+    const blocks = shownBlocks(view);
+    if (!blocks || blocks.length !== count) return null;
+    const index = blockIndexAt(blocks, view.state.selection.main.head);
+    // its text as the file has it (what the preview is made of)
+    return index < 0 ? null : { index, text: current().slice(toFile(view.state, blocks[index].from), toFile(view.state, blocks[index].to)) };
+  }
+  let quickBusy = false;
+  let quickAgain = false;
+  /** what became of each letter's quick preview, counted (told by `measure`) */
+  const quickCounts: Record<string, number> = {};
+  const quickCount = (what: string) => (quickCounts[what] = (quickCounts[what] ?? 0) + 1);
+  /** The block being typed shown in the preview at once (previewQuick.ts), without waiting for the pause at which
+   *  the whole text is made again: one at a time, the latest letters last. Only while the text has the blocks the
+   *  preview shown was made of: a block added or removed waits for the whole run. */
+  async function quickPreview() {
+    if (!previewing && !previewTab) return;
+    if (quickBusy) return void (quickAgain = true);
+    quickBusy = true;
+    try {
+      do {
+        quickAgain = false;
+        const [view, of] = [editor?.view(), whole];
+        const at = view && of && timed("block typed in", () => quickAt(view, of.blocks.length));
+        if (!at || !of) {
+          quickCount(!of ? "no whole run yet" : "blocks added or removed");
+          break;
+        }
+        const before = of.blocks[at.index];
+        const texts = of.alone.has(at.index) ? [at.text] : [at.text, of.text.slice(before.from, before.to)];
+        const made = await invoke<(string | null)[]>("preview_blocks", { texts }).catch(() => []);
+        // another whole run shown meanwhile: asked again from it
+        if (whole !== of) {
+          quickAgain = true;
+          continue;
+        }
+        if (made[1]) of.alone.set(at.index, made[1]);
+        const alone = of.alone.get(at.index);
+        if (!made[0] || !alone) {
+          quickCount("pandoc gave nothing");
+          break;
+        }
+        const [a, n] = await Promise.all([withImages(alone), withImages(made[0])]);
+        const left = timed("preview quick", () => previewPane?.quick(at.index, a, n));
+        quickCount(left === "" ? "shown" : (left ?? "sent to the tab"));
+        // shown as typed: the whole run can wait for a longer pause
+        if (!left && waiting !== undefined && !quickAgain) later(true);
+        if (previewTab) void invoke("relay", { to: previewTab, event: "preview-quick", payload: { index: at.index, alone, now: made[0] } }).catch(() => {});
+      } while (quickAgain);
+    } finally {
+      quickBusy = false;
+    }
+  }
+
   /** the runs asked, counted: the latest one's result is the one shown */
   let refreshed = 0;
   /** the preview's HTML as the app made it (its images named by their keys), for the preview's tab */
   let madeHtml = "";
   /** One run at a time per window: a request while another runs supersedes it (the backend kills the old one). */
   async function refresh() {
+    // no run waits for a pause any more (`later`)
+    clearTimeout(waiting);
+    waiting = undefined;
     if (!previewing && !previewTab && !rendering) return;
     // the preview in a tab behind another (the text's own, usually): made when it is shown again, not at each pause
     // of the typing for no one to see
@@ -378,14 +449,29 @@
     stale = false;
     const turn = ++refreshed;
     // the editor's text as it was sent (its own suggestions held in it, which the file's text has not)
-    const sent = editor?.view()?.state.doc.toString();
+    const sentView = editor?.view();
+    const sent = sentView?.state.doc.toString();
+    const text = current();
+    // its blocks, for the one being typed to be shown at each letter (`quickPreview`): where each is in the text
+    // sent, the file's (the editor's holds the user's own suggestions besides)
+    const sentBlocks = sentView ? (shownBlocks(sentView)?.map((b) => ({ from: toFile(sentView.state, b.from), to: toFile(sentView.state, b.to) })) ?? null) : null;
+    const sentDoc = sentView?.state.doc;
     try {
-      const made = await waited("preview", invoke<{ html: string; error: string | null; ms: number }>("preview", { text: current() }), (m) => `(pandoc ${m.ms} ms, ${m.html.length} chars)`);
+      const asked = performance.now();
+      const made = await waited("preview", invoke<{ html: string; error: string | null; ms: number }>("preview", { text }), (m) => `(pandoc ${m.ms} ms, ${m.html.length} chars)`);
+      wholeTook = performance.now() - asked;
       // its images by their URLs (asked once each): the HTML as made is what the preview's tab is sent
       const shown = await withImages(made.html);
       // a later run has given its own meanwhile
       if (turn !== refreshed) return;
+      // letters typed since this text was sent: the block they are in, shown as typed already, is kept
+      const view = editor?.view();
+      const typing = view && sentDoc && view.state.doc !== sentDoc ? quickAt(view, sentBlocks?.length ?? -1) : null;
+      holding = typing?.index ?? null;
+      previewPane?.hold(holding);
       [html, madeHtml, said] = [shown, made.html, made.error ?? ""];
+      whole = sentBlocks ? { text, blocks: sentBlocks, alone: new Map() } : null;
+      if (typing) void quickPreview();
       timed("live preview given", () => giveRendered(sent, shown));
       deck = markdown ? slideCount(current()) : null;
       void sendPreview();
@@ -821,7 +907,7 @@
   /** What pandoc made, and the cursor's block, sent to the preview's tab; forgotten when it is gone. */
   async function sendPreview() {
     if (!previewTab) return;
-    const there = await invoke<boolean>("relay", { to: previewTab, event: "preview-html", payload: { html: madeHtml, error: said, block, slides: deck } }).catch(() => false);
+    const there = await invoke<boolean>("relay", { to: previewTab, event: "preview-html", payload: { html: madeHtml, error: said, block, slides: deck, hold: holding } }).catch(() => false);
     // its tab closed: not shown, nor kept as shown
     if (!there) {
       previewTab = null;
@@ -1632,31 +1718,53 @@
     await sleep(6000);
     const view = editor?.view();
     if (!view || !markdown) return void note("no text to type in");
-    if (side === "preview") togglePreview();
+    if (side === "preview" || side === "race") togglePreview();
+    hurried = side === "race";
     if (side === "live") inlineFigures = true;
     await note(`side ${side}: previewing ${previewing}, tab ${previewTab}, live ${rendering}, ${view.state.doc.length} chars`);
     await sleep(8000);
     // in a line of prose near the middle
     let line = view.state.doc.lineAt(Math.floor(view.state.doc.length / 2));
-    while (line.length < 200 && line.number < view.state.doc.lines) line = view.state.doc.line(line.number + 1);
+    while ((line.length < 400 || !/\[@\w/.test(line.text.slice(150)) || /^[#!|{]/.test(line.text)) && line.number < view.state.doc.lines) line = view.state.doc.line(line.number + 1);
     let at = line.from + 100;
     view.dispatch({ selection: { anchor: at }, scrollIntoView: true });
     await sleep(2000);
     await note("typing");
     const text = "the quick brown fox jumps over the lazy dog and runs away from here again ";
-    const took: number[] = [];
+    const frameText = () => document.querySelector<HTMLIFrameElement>('iframe[title="Preview"]')?.contentDocument?.body.textContent ?? "";
+    const [took, shownIn]: number[][] = [[], []];
+    let typedSoFar = "";
+    let takenBack = 0;
     for (const c of text) {
       const from = performance.now();
       view.dispatch({ changes: { from: at, insert: c }, selection: { anchor: at + 1 }, userEvent: "input.type" });
+      typedSoFar += c;
       // the letter drawn: the frame after it
       await new Promise((r) => requestAnimationFrame(() => r(null)));
       took.push(performance.now() - from);
       at++;
       // a word typed fast, then a pause in which the preview is made again
-      await sleep(c === " " ? 450 : 70);
+      const until = from + (c === " " ? 450 : 70);
+      // the letter in the preview: when its text has all the letters typed
+      let seen = -1;
+      while (performance.now() < until) {
+        const there = frameText().includes(typedSoFar.trimEnd());
+        if (seen < 0 && there) seen = performance.now() - from;
+        // shown, then not any more: taken back by a whole run of an earlier text
+        if (seen >= 0 && !there) takenBack++;
+        await sleep(4);
+      }
+      shownIn.push(seen);
     }
-    took.sort((a, b) => a - b);
+    took.sort((x, y) => x - y);
+    const late = shownIn.filter((x) => x < 0).length;
+    const seen = shownIn.filter((x) => x >= 0).sort((x, y) => x - y);
     await note(`typed ${took.length} letters: to the next frame, median ${took[took.length >> 1].toFixed(0)} ms, 90% ${took[Math.floor(took.length * 0.9)].toFixed(0)} ms, worst ${took[took.length - 1].toFixed(0)} ms`);
+    await note(`in the preview: ${seen.length} letters before the next one, median ${seen.length ? seen[seen.length >> 1].toFixed(0) : "-"} ms, 90% ${seen.length ? seen[Math.floor(seen.length * 0.9)].toFixed(0) : "-"} ms; ${late} not before the next letter; taken back ${takenBack} times`);
+    await note(`quick preview: ${JSON.stringify(quickCounts)}; whole run ${wholeTook.toFixed(0)} ms`);
+    const typedBlock = [...(document.querySelector<HTMLIFrameElement>('iframe[title="Preview"]')?.contentDocument?.body.children ?? [])].find((e) => e.textContent?.includes(typedSoFar.trim()));
+    const cites = [...(typedBlock?.querySelectorAll(".citation") ?? [])];
+    await note(`the block typed in, before the whole run: <${typedBlock?.tagName}>, ${cites.length} citations, ${cites.filter((c) => c.textContent?.includes("@")).length} still as typed, ${typedBlock?.querySelectorAll("a[href^='#']").length} references`);
     await sleep(4000);
     // what shows: the letters typed and the images, in the preview's frame and in the editor's rendered blocks
     const roots: ParentNode[] = [...view.dom.querySelectorAll("*")].flatMap((e) => (e.shadowRoot ? [e.shadowRoot] : []));
@@ -1665,6 +1773,8 @@
     const images = roots.flatMap((r) => [...r.querySelectorAll("img")]);
     const typedShown = roots.some((r) => r.textContent?.includes("the quick brown fox jumps over the lazy dog and runs away from here again"));
     await note(`shown: ${roots.length} rendered parts, the typed sentence ${body ? (typedShown ? "in the preview" : "NOT in the preview") : "(no frame)"}, ${images.length} images, ${images.filter((i) => i.naturalWidth > 0).length} drawn, ${images.filter((i) => (i.getAttribute("src") ?? "").startsWith("pw-image:")).length} left unnamed`);
+    const colour = (c: string) => { const e = view.dom.querySelector(c); return e ? getComputedStyle(e).color : "none"; };
+    await note(`suggestions in the text: inserted ${colour(".cm-review-ins")}, deleted ${colour(".cm-review-del")}, note ${colour(".cm-critic-note")}; cursor ${getComputedStyle(view.dom.querySelector(".cm-cursor") ?? view.dom).borderLeftWidth}`);
     await note("done");
   }
 

@@ -1,16 +1,19 @@
 //! From a PDF to its source: the place clicked in a PDF (⌃-click in the pdf.js view), and that file opened with the
 //! cursor there. Exactly where the build left a map beside the PDF: texmark's `<pdf>.srcmap.json` (`texmark sync
 //! backward`, from the PDF to its Markdown), else SyncTeX's `<pdf>.synctex.gz` (`synctex edit`, to its LaTeX).
-//! Otherwise by the words clicked, searched in every source file of the project (`write_core::srcmap::find_text`), so
-//! chapters, `\include`, `\includeonly` and draft passes need nothing of their own; where several places match as
-//! well (an older copy of a paragraph in notes), the most recently changed file is taken.
+//! Otherwise by the words clicked, searched in every source file of the project, so chapters, `\include`,
+//! `\includeonly` and draft passes need nothing of their own: the word clicked where the words around it are those it
+//! has in the PDF, in their order (`word_place`); else the line of the PDF where its longest run of words is
+//! (`write_core::srcmap::find_text`). Where several places match as well (an older copy of a paragraph in notes), the
+//! PDF's own source (`paper.md` for `paper.pdf`), then the most recently changed file. With a map too, the word is
+//! placed by the words around it: on the map's line, or wherever in that file they are found in order.
 
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use tauri::AppHandle;
 use write_core::project;
-use write_core::srcmap::{self, Place};
+use write_core::srcmap;
 
 /// The folder whose sources a PDF is searched in: its project's, else the PDF's folder, or the one above a build
 /// folder (`build`, `build-full`, …).
@@ -52,10 +55,25 @@ pub fn find(pdf: &Path, text: &str, word: &str, around: &Around) -> Option<(Path
     let root = root_of(pdf)?;
     let files = sources(&root);
     let texts: Vec<String> = files.iter().map(|f| std::fs::read_to_string(f).unwrap_or_default()).collect();
+    let modified = |i: usize| std::fs::metadata(&files[i]).and_then(|m| m.modified()).unwrap_or(SystemTime::UNIX_EPOCH);
+    // the PDF's own source first among equals (`paper.md` for `paper.pdf`), then the file changed last
+    let own = |i: usize| files[i].file_stem().is_some() && files[i].file_stem() == pdf.file_stem();
+    // the word clicked where its neighbours are those of the PDF, in any of the sources: sure enough with a few of
+    // them in order, whatever line of the PDF it was read on
+    let by_word = texts
+        .iter()
+        .enumerate()
+        .filter_map(|(i, t)| word_place(t, word, around, None).map(|(score, _, from, to)| (score, i, from, to)))
+        .filter(|(score, ..)| *score >= SURE)
+        .max_by(|a, b| a.0.cmp(&b.0).then(own(a.1).cmp(&own(b.1))).then_with(|| modified(a.1).cmp(&modified(b.1))).then(b.1.cmp(&a.1)));
+    if let Some((_, i, from, to)) = by_word {
+        return Some((files[i].clone(), utf16_of(&texts[i], from), utf16_of(&texts[i], to)));
+    }
+    // else by the words of the line clicked
     let refs: Vec<&str> = texts.iter().map(String::as_str).collect();
     let places = srcmap::find_text(&refs, text);
-    let modified = |p: &Place| std::fs::metadata(&files[p.text]).and_then(|m| m.modified()).unwrap_or(SystemTime::UNIX_EPOCH);
-    let place = places.iter().max_by_key(|p| modified(p))?;
+    // among equals the PDF's own source, then the file changed last, then the first place
+    let place = places.iter().rev().max_by_key(|p| (own(p.text), modified(p.text)))?;
     let (from, to) = span_of(&texts[place.text], place.line, place.column, word, around);
     Some((files[place.text].clone(), from, to))
 }
@@ -72,6 +90,77 @@ pub struct Around {
 /// The words of a text as they compare: lower case, letters and digits, two at least.
 fn words_of(text: &str) -> Vec<String> {
     text.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| w.chars().count() > 1).map(str::to_string).collect()
+}
+
+/// How many words two runs have in common, in the same order (their longest common subsequence): what a source has
+/// between the words of its PDF (a citation's key, a command, an address) or the PDF between the source's (a citation
+/// as printed, a number) is skipped, where counting the words either side whatever their order took a common word's
+/// other places for this one.
+fn in_order(a: &[&str], b: &[String]) -> usize {
+    let mut row = vec![0usize; b.len() + 1];
+    for x in a {
+        let mut diagonal = 0;
+        for (j, y) in b.iter().enumerate() {
+            let above = row[j + 1];
+            row[j + 1] = if x == y { diagonal + 1 } else { above.max(row[j]) };
+            diagonal = above;
+        }
+    }
+    row[b.len()]
+}
+
+/// How many words of the source either side of a word are compared with those the PDF has around it: more than the
+/// PDF gives (six), the source having words of its own between them.
+const CONTEXT: usize = 12;
+/// The words in common, in order, either side of a word that make its place the one clicked wherever it is in the
+/// text, rather than a place of the same word.
+const SURE: usize = 3;
+
+/// The place of the word clicked in `text` by the words it had around it in the PDF (`around`), among all its places
+/// there: the one with the most of them in common in order, either side; among equals the nearest to line `near`
+/// (1-based) when given, else the first. Its score, its line, and its start and end in bytes; none when the word is
+/// not in the text.
+fn word_place(text: &str, word: &str, around: &Around, near: Option<u32>) -> Option<(usize, u32, usize, usize)> {
+    let target = word.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase();
+    if target.is_empty() {
+        return None;
+    }
+    // the words of the text as they compare (`words_of`), with where each starts and ends
+    let mut tokens: Vec<(usize, usize, String)> = Vec::new();
+    let mut start = None;
+    for (i, c) in text.char_indices().chain(std::iter::once((text.len(), ' '))) {
+        match (c.is_alphanumeric(), start) {
+            (true, None) => start = Some(i),
+            (false, Some(from)) => {
+                tokens.push((from, i, text[from..i].to_lowercase()));
+                start = None;
+            }
+            _ => {}
+        }
+    }
+    let line_of = |byte: usize| text[..byte].bytes().filter(|b| *b == b'\n').count() as u32 + 1;
+    let mut best: Option<(usize, u32, u32, usize, usize)> = None;
+    for (k, (from, to, token)) in tokens.iter().enumerate() {
+        if *token != target {
+            continue;
+        }
+        let long = |t: &&(usize, usize, String)| t.2.chars().count() > 1;
+        let mut before: Vec<&str> = tokens[..k].iter().rev().filter(long).take(CONTEXT).map(|t| t.2.as_str()).collect();
+        before.reverse();
+        let after: Vec<&str> = tokens[k + 1..].iter().filter(long).take(CONTEXT).map(|t| t.2.as_str()).collect();
+        let score = in_order(&before, &around.before) + in_order(&after, &around.after);
+        let line = line_of(*from);
+        let distance = near.map_or(0, |n| n.abs_diff(line));
+        if best.is_none_or(|(s, d, ..)| score > s || (score == s && distance < d)) {
+            best = Some((score, distance, line, *from, *to));
+        }
+    }
+    best.map(|(score, _, line, from, to)| (score, line, from, to))
+}
+
+/// The UTF-16 offset (as the editor counts) of byte `at` of `text`.
+fn utf16_of(text: &str, at: usize) -> usize {
+    text[..at].encode_utf16().count()
 }
 
 /// What to mark in line `line` (1-based) of `text`: the word clicked, at its place in the line whose neighbours are
@@ -202,8 +291,13 @@ fn exact(pdf: &Path, at: At) -> Option<(PathBuf, u32)> {
 /// start and end (UTF-16) of the word clicked, else of the words found; none when nothing matches.
 #[papers_guard::command]
 pub fn place_in_text(text: String, query: String, word: String, around: Option<Around>) -> Option<(usize, usize)> {
+    let around = around.unwrap_or_default();
+    // the word clicked where its neighbours are those of the preview; else by the words of its block
+    if let Some((_, _, from, to)) = word_place(&text, &word, &around, None).filter(|(score, ..)| *score >= SURE) {
+        return Some((utf16_of(&text, from), utf16_of(&text, to)));
+    }
     let place = srcmap::find_text(&[&text], &query).into_iter().next()?;
-    Some(span_of(&text, place.line, place.column, &word, &around.unwrap_or_default()))
+    Some(span_of(&text, place.line, place.column, &word, &around))
 }
 
 /// A box of a PDF: its page, its left and baseline in PDF points from the page's top left, its size.
@@ -281,7 +375,13 @@ pub async fn open_source_at(app: AppHandle, pdf: String, text: String, at: Optio
         let pdf = Path::new(&pdf);
         if let Some((file, line)) = at.and_then(|at| exact(pdf, at)) {
             let source = std::fs::read_to_string(&file).unwrap_or_default();
-            let (from, to) = span_of(&source, line, 0, &word, &around);
+            // the word clicked where its neighbours are those of the PDF: on the map's line, or near it (the map
+            // gives a line of the LaTeX exactly, its Markdown line by its words); a place elsewhere in the file only
+            // when it is sure and the map's line has no such place
+            let (from, to) = match word_place(&source, &word, &around, Some(line)) {
+                Some((score, found, from, to)) if found == line || score >= SURE => (utf16_of(&source, from), utf16_of(&source, to)),
+                _ => span_of(&source, line, 0, &word, &around),
+            };
             return Some((file, from, to));
         }
         find(pdf, &text, &word, &around)
@@ -325,6 +425,47 @@ mod tests {
         // no neighbours: the first place
         let (from, _) = span_of(text, 2, 0, "contributions", &Around::default());
         assert_eq!(from - line2, 4);
+    }
+
+    fn around(before: &str, after: &str) -> Around {
+        Around { before: words_of(before), after: words_of(after) }
+    }
+
+    #[test]
+    fn a_common_word_is_found_by_its_neighbours_in_order_among_all_its_places() {
+        let text = "There is a model of the ice sheet, and there is a record of the sea level.\n\n\
+                    We note that there are few records [@kopp2014; @dutton2015], and there the model \\emph{fails} to follow them.\n\n\
+                    Is there a model that follows the record? There is none.\n";
+        // as the PDF has it: the citation printed, the emphasis without its command
+        let at = around("few records (Kopp et al., 2014; Dutton et al., 2015), and", "the model fails to follow them");
+        let (score, line, from, to) = word_place(text, "there", &at, None).unwrap();
+        assert_eq!((line, &text[from..to]), (3, "there"));
+        assert!(score >= SURE);
+        assert_eq!(from, text.find("there the model").unwrap());
+        // the same words around, in another order, are not its place: the first sentence has them all
+        let at = around("the ice sheet, and", "is a record of the sea level");
+        assert_eq!(word_place(text, "there", &at, None).unwrap().2, text.find("there is a record").unwrap());
+        // "There" at the start of a sentence is the word too
+        let at = around("that follows the record", "is none");
+        assert_eq!(word_place(text, "there", &at, None).unwrap().2, text.find("There is none").unwrap());
+    }
+
+    #[test]
+    fn among_places_as_good_the_nearest_to_the_line_of_the_map() {
+        let text = "one there\ntwo there\nthree there\n";
+        let none = Around::default();
+        assert_eq!(word_place(text, "there", &none, Some(2)).unwrap().1, 2);
+        assert_eq!(word_place(text, "there", &none, Some(3)).unwrap().1, 3);
+        assert_eq!(word_place(text, "there", &none, None).unwrap().1, 1);
+        assert!(word_place(text, "nowhere", &none, None).is_none());
+        assert!(word_place(text, "—", &none, None).is_none());
+    }
+
+    #[test]
+    fn offsets_count_utf16_of_the_bytes_before() {
+        let text = "é first\nsecond";
+        assert_eq!(utf16_of(text, "é ".len()), 2);
+        assert_eq!(utf16_of(text, text.find("second").unwrap()), 8);
     }
 
     #[test]

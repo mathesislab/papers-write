@@ -247,7 +247,12 @@
 
   async function ask() {
     log = [];
-    path = (await invoke<{ path: string | null }>("document")).path;
+    // the file of the page not known (an internal error): said, rather than a page left blank; the rest asked all the same
+    try {
+      path = (await invoke<{ path: string | null }>("document")).path;
+    } catch (e) {
+      problem = `This window's file could not be known: ${e}`;
+    }
     askStore();
     void askNotes();
     // a preview's tab made for this text before it was loaded (the start): fed from now on

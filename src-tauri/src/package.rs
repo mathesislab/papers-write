@@ -100,7 +100,7 @@ pub struct Reviewing {
 }
 
 /// What the document of the window is a review of: none unless it was opened from a `.review`.
-#[tauri::command]
+#[papers_guard::command]
 pub fn review_package(window: Webview) -> Option<Reviewing> {
     let doc = documents::path_of(window.app_handle(), window.label())?;
     let m = package::of_unpacked(&doc)?;
@@ -121,7 +121,7 @@ pub struct Sent {
 
 /// The document of the window with what it shows and its review as a `.review` file named for `round`, where a dialog
 /// says (beside the document to begin with). None when the dialog was cancelled.
-#[tauri::command]
+#[papers_guard::command]
 pub async fn send_for_review(app: AppHandle, window: Webview, round: String) -> Result<Option<Sent>, String> {
     let doc = documents::path_of(&app, window.label()).ok_or(documents::SAVE_FIRST)?;
     let round = round.trim().to_string();
@@ -165,7 +165,7 @@ pub struct Returned {
 
 /// The user's own review of the window's document (one opened from a `.review`) as a `.review` file named for them,
 /// where a dialog says. None when the dialog was cancelled.
-#[tauri::command]
+#[papers_guard::command]
 pub async fn send_back(app: AppHandle, window: Webview) -> Result<Option<Returned>, String> {
     let doc = documents::path_of(&app, window.label()).ok_or(documents::SAVE_FIRST)?;
     let sent = package::of_unpacked(&doc).ok_or("This document was not opened from a review file: there is nothing to send back")?;
@@ -220,7 +220,7 @@ pub fn sweep(app: &AppHandle) {
     std::thread::spawn(move || {
         let open = documents::open_paths(&app);
         for home in package::unused_unpacked(&root, std::time::SystemTime::now(), KEEP, &open) {
-            if let Err(e) = crate::trash::trash(&home) {
+            if let Err(e) = papers_app::trash::trash(&home) {
                 eprintln!("{e}");
             }
         }

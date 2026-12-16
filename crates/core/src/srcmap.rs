@@ -141,7 +141,8 @@ pub fn find_text(texts: &[&str], query: &str) -> Vec<Place> {
                 best = score;
                 places.clear();
             }
-            let column = column_of(line, &line_words[start..start + score]);
+            // a column that cannot be worked out: the start of the line, the place still found
+            let column = papers_guard::isolated(format!("the PDF's text in line {}", i + 1), || column_of(line, &line_words[start..start + score])).unwrap_or(0);
             places.push(Place { text: t, line: i as u32 + 1, column });
         }
     }

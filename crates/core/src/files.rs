@@ -1,8 +1,9 @@
 //! The files of a project, as a tree: folders first, then files, by name; hidden files and the app's own manifest
-//! (`write.toml`, papers-review's `review.toml`) left out. Shared with papers-review.
+//! (`write.toml`, Papers Review's `review.toml`) left out. Papers Review's too.
 
 use std::cmp::Ordering;
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
@@ -106,7 +107,9 @@ fn children(folder: &Path, skip: &[&str], count: &mut usize) -> Vec<Node> {
     *count += nodes.len();
     for node in &mut nodes {
         if node.kind == Kind::Folder && *count < MOST {
-            node.children = children(&node.path, skip, count);
+            // a folder whose reading fails (a panic) shown empty, the others kept
+            let what = format!("the files of {}", node.path.display());
+            node.children = papers_guard::isolated(what, || children(&node.path, skip, count)).unwrap_or_default();
         }
     }
     nodes
@@ -166,6 +169,31 @@ pub fn linked(path: &Path) -> Node {
         kind: kind(path),
         children: Vec::new(),
         missing: !path.exists(),
+    }
+}
+
+/// The files of `kind` among `nodes` and the folders in them, added to `found`; a linked file that is
+/// not there is left out.
+pub fn of_kind(nodes: &[Node], kind: Kind, found: &mut Vec<PathBuf>) {
+    for node in nodes {
+        if node.kind == kind && !node.missing {
+            found.push(node.path.clone());
+        }
+        of_kind(&node.children, kind, found);
+    }
+}
+
+/// A file or a folder (with all it holds) copied to `to`, which is not there yet.
+pub fn copy(from: &Path, to: &Path) -> io::Result<()> {
+    if from.is_dir() {
+        fs::create_dir(to)?;
+        for entry in fs::read_dir(from)? {
+            let entry = entry?;
+            copy(&entry.path(), &to.join(entry.file_name()))?;
+        }
+        Ok(())
+    } else {
+        fs::copy(from, to).map(|_| ())
     }
 }
 

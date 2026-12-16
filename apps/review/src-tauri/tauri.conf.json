@@ -1,0 +1,41 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Papers Review",
+  "version": "0.9.3",
+  "identifier": "io.github.mathesislab.papers-review",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1422",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../build"
+  },
+  "app": {
+    "windows": [],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "macOS": {
+      "signingIdentity": "-"
+    },
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDU4Nzc1RkYxREZFRTVGRTUKUldUbFgrN2Y4VjkzV0FGc2QwSGwyTEgyQTFRN3RMazBYRHd2VVpoSHpHL0R6bGRxN0NWVmRhVngK",
+      "endpoints": [
+        "https://github.com/mathesislab/papers-write/releases/latest/download/latest-review.json"
+      ]
+    }
+  }
+}

@@ -95,6 +95,66 @@ impl Saved {
     pub fn removed(&mut self, root: &Path) {
         self.bar.retain(|b| b != root);
     }
+
+    /// A project merged into the one around it (nested.rs): out of the bar and Open Recent, its folder no project now.
+    pub fn merged(&mut self, root: &Path) {
+        self.bar.retain(|b| b != root);
+        self.recent.retain(|r| r != root);
+    }
+
+    /// What is kept, with a project's folder moved from `from` to `to` (a tile's Locate…): every path at or under
+    /// `from`, in every field (the bar, Open Recent, the tabs, the windows, a file's PDF or build), at or under `to`.
+    /// What `to` already had of its own (a key of a map, an item of a list) is kept rather than the moved one.
+    pub fn relocated(&self, from: &Path, to: &Path) -> Saved {
+        let mut value = serde_json::to_value(self).expect("what is kept is JSON");
+        relocate(&mut value, from, to);
+        serde_json::from_value(value).expect("paths for paths: the same shape")
+    }
+}
+
+/// `path` moved from `from` to `to`, if at or under `from`.
+fn moved(path: &str, from: &Path, to: &Path) -> Option<String> {
+    let rest = Path::new(path).strip_prefix(from).ok()?;
+    let at = if rest.as_os_str().is_empty() { to.to_path_buf() } else { to.join(rest) };
+    Some(at.to_string_lossy().into_owned())
+}
+
+/// Every string of `value` that is a path at or under `from` (a value, a key) moved to `to`; a list keeps the first
+/// of the items that became one, a map the key that was already there.
+fn relocate(value: &mut serde_json::Value, from: &Path, to: &Path) {
+    use serde_json::Value;
+    match value {
+        Value::String(s) => {
+            if let Some(m) = moved(s, from, to) {
+                *s = m;
+            }
+        }
+        Value::Array(items) => {
+            let before = items.clone();
+            items.iter_mut().for_each(|v| relocate(v, from, to));
+            if *items != before {
+                let mut seen = std::collections::HashSet::new();
+                items.retain(|v| v.as_str().is_none_or(|s| seen.insert(s.to_string())));
+            }
+        }
+        Value::Object(map) => {
+            let entries = std::mem::take(map);
+            let mut moved_in = Vec::new();
+            for (key, mut v) in entries {
+                relocate(&mut v, from, to);
+                match moved(&key, from, to) {
+                    Some(key) => moved_in.push((key, v)),
+                    None => {
+                        map.insert(key, v);
+                    }
+                }
+            }
+            for (key, v) in moved_in {
+                map.entry(key).or_insert(v);
+            }
+        }
+        _ => {}
+    }
 }
 
 #[cfg(test)]
@@ -140,6 +200,30 @@ mod tests {
         saved.clear_recent();
         assert!(saved.for_menu().is_empty());
         assert_eq!(saved.bar.len(), 15);
+    }
+
+    #[test]
+    fn a_project_moved_is_moved_everywhere_what_was_there_kept() {
+        let mut saved = Saved::default();
+        for root in ["/q", "/old", "/new", "/older"] {
+            saved.opened(Path::new(root));
+        }
+        saved.layouts.insert("/old".into(), Layout { files: vec!["/old/a.md".into()], front: Some("/old/a.md".into()), ..Default::default() });
+        saved.layouts.insert("/new".into(), Layout { files: vec!["/new/b.md".into()], ..Default::default() });
+        saved.windows.push(SavedWindow { projects: vec!["/old".into(), "/q".into()], ..SavedWindow::default() });
+        saved.pdfs.insert("/old/a.md".into(), "/old/build/a.pdf".into());
+        let moved = saved.relocated(Path::new("/old"), Path::new("/new"));
+        // the bar and Open Recent: in the place of the first of the two, once
+        assert_eq!(moved.bar, [Path::new("/q"), Path::new("/new"), Path::new("/older")]);
+        assert_eq!(moved.recent, [Path::new("/older"), Path::new("/new"), Path::new("/q")]);
+        // the tabs that were there kept; the files of the others moved
+        assert_eq!(moved.layouts[Path::new("/new")].files, [Path::new("/new/b.md")]);
+        assert_eq!(moved.windows[0].projects, [Path::new("/new"), Path::new("/q")]);
+        assert_eq!(moved.pdfs[Path::new("/new/a.md")], Path::new("/new/build/a.pdf"));
+        // a folder whose name only begins the same (/older) is another: it stays
+        // into a folder of nothing: the same as before, but there
+        let alone = Saved { layouts: saved.layouts.clone(), ..Saved::default() }.relocated(Path::new("/old"), Path::new("/else"));
+        assert_eq!(alone.layouts[Path::new("/else")].front.as_deref(), Some(Path::new("/else/a.md")));
     }
 
     #[test]

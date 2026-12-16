@@ -69,7 +69,8 @@ pub fn search(root: &Path, query: &str) -> Vec<Note> {
     let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
     let mut notes: Vec<Note> = files(root)
         .into_iter()
-        .filter_map(|path| {
+        // a note that cannot be read left out, the others found
+        .filter_map(|path| papers_guard::isolated(format!("the notes: {}", path.display()), || {
             let text = fs::read_to_string(&path).ok()?;
             let modified = fs::metadata(&path)
                 .and_then(|m| m.modified())
@@ -95,7 +96,7 @@ pub fn search(root: &Path, query: &str) -> Vec<Note> {
                     .map(|l| l.trim().chars().take(160).collect::<String>())
             });
             Some(Note { path, name, title, modified, score, line })
-        })
+        }).flatten())
         .collect();
     notes.sort_by(|a, b| b.score.cmp(&a.score).then(b.modified.cmp(&a.modified)));
     notes

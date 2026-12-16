@@ -7,8 +7,9 @@
 //! - [`bib`]: a cited key of the library copied into the document's `.bib`; the keys cited and missing or unused.
 //! - [`review`]: suggestions and comments kept in files beside the document, carried onto its current text.
 //! - [`exchange`]: the Word side of a review (pandoc): the .docx with tracked changes out, a .docx read back in.
-//! - [`colour`]: the colours of a project, by name (papers-review's).
+//! - [`colour`]: the colours of a project, by name (Papers Review's too).
 //! - [`project`]: a folder with `write.toml`, and the project a document belongs to.
+//! - [`nested`]: a project in a subfolder of another, merged into it.
 //! - [`files`]: the files of a project as a tree (papers-review's).
 //! - [`search`]: a project searched, and text replaced in its files.
 
@@ -21,12 +22,16 @@ pub mod files;
 pub mod frontmatter;
 pub mod latex;
 pub mod profiles;
+pub mod nested;
 pub mod notes;
 pub mod project;
 pub mod refs;
 pub mod review;
 pub mod search;
 pub mod srcmap;
+
+#[cfg(test)]
+mod properties;
 
 pub use bib::{Cited, Error, cite, cited_keys, missing, unused};
 pub use refs::{Found, RefEntry, References, bibliography_of, project_library_of, sources_in, sources_of};

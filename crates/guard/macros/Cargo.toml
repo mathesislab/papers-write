@@ -1,0 +1,14 @@
+[package]
+name = "papers-guard-macros"
+version = "0.1.0"
+edition = "2024"
+description = "#[papers_guard::command]: a Tauri command whose panic is an error told to the page (papers-guard)"
+
+[lib]
+proc-macro = true
+
+[dependencies]
+# the command's function read and written back
+syn = { version = "2", features = ["full"] }
+quote = "1"
+proc-macro2 = "1"

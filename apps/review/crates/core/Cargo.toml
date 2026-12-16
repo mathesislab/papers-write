@@ -1,0 +1,23 @@
+[package]
+name = "papers-review-core"
+version = "0.1.0"
+description = "The review projects of papers-review: the folder, review.toml, the files"
+authors = ["Alexander Robinson"]
+edition = "2024"
+license = "MIT"
+
+[lib]
+name = "review_core"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+toml_edit = { version = "0.25", features = ["serde"] }
+# one folder of many that fails left out, logged and told (papers-write's crates/guard)
+papers-guard = { path = "../../../../crates/guard" }
+# the colours of a project, as Papers Write has them
+papers-write-core = { path = "../../../../crates/core" }
+
+[dev-dependencies]
+tempfile = "3"
+proptest = "1"

@@ -323,7 +323,7 @@ pub fn toggle_project_bar(app: &AppHandle) {
 }
 
 /// The project bar's pin: pinned (always shown), or sliding in on hover.
-#[tauri::command]
+#[papers_guard::command]
 pub fn pin_project_bar(app: AppHandle) {
     toggle_project_bar(&app);
 }
@@ -350,7 +350,7 @@ const TEXT_STEP: f64 = 4.0;
 
 /// The column of text set to `width` (em), or none: as wide as the window (dragged at its edges, the toolbar's
 /// control).
-#[tauri::command]
+#[papers_guard::command]
 pub fn set_text_width(app: AppHandle, width: Option<f64>) {
     let mut settings = get();
     match width {
@@ -372,13 +372,13 @@ pub fn step_text_width(app: &AppHandle, by: f64) {
 }
 
 /// The window zoomed a step in or out (the toolbar's A+ and A−), all it shows.
-#[tauri::command]
+#[papers_guard::command]
 pub fn zoom_window(app: AppHandle, by: f64) {
     step_zoom(&app, by);
 }
 
 /// Light, dark, or as the system is (View ▸ Appearance, the toolbar).
-#[tauri::command]
+#[papers_guard::command]
 pub fn set_appearance(app: AppHandle, appearance: Appearance) {
     let mut settings = get();
     settings.appearance = appearance;
@@ -400,13 +400,13 @@ pub fn toggle_inline_figures(app: &AppHandle) {
 }
 
 /// The toolbar's Live Preview (M↓): as View ▸ Live Preview.
-#[tauri::command]
+#[papers_guard::command]
 pub fn toggle_live_preview(app: AppHandle) {
     toggle_inline_figures(&app);
 }
 
 /// The settings, for the Settings window and the document pages; the page asking zoomed as they say.
-#[tauri::command]
+#[papers_guard::command]
 pub fn settings(webview: tauri::Webview) -> Settings {
     let settings = get();
     if settings.scale() != 1.0 {
@@ -431,7 +431,7 @@ pub fn step_zoom(app: &AppHandle, by: f64) {
 }
 
 /// The preview following the cursor or the view (the preview's ▾).
-#[tauri::command]
+#[papers_guard::command]
 pub fn set_preview_follows(app: AppHandle, how: PreviewFollows) {
     let mut settings = get();
     settings.preview_follows = how;
@@ -439,7 +439,7 @@ pub fn set_preview_follows(app: AppHandle, how: PreviewFollows) {
 }
 
 /// The suggestions in the preview marked, all accepted or all rejected (the preview's ▾).
-#[tauri::command]
+#[papers_guard::command]
 pub fn set_preview_changes(app: AppHandle, how: write_core::review::critic::view::Shown) {
     let mut settings = get();
     settings.preview_changes = how;
@@ -447,13 +447,13 @@ pub fn set_preview_changes(app: AppHandle, how: write_core::review::critic::view
 }
 
 /// The Settings window, at `section` (a menu's Settings…).
-#[tauri::command]
+#[papers_guard::command]
 pub fn show_settings(app: AppHandle, section: Option<String>) {
     show(&app, section.as_deref());
 }
 
 /// The settings changed in the Settings window.
-#[tauri::command]
+#[papers_guard::command]
 pub async fn set_settings(app: AppHandle, mut settings: Settings) {
     // the projects' windows changed only once asked (`set_project_windows`)
     let asked = settings.project_windows;
@@ -537,14 +537,14 @@ pub struct Found {
     pandoc: Option<String>,
 }
 
-#[tauri::command]
+#[papers_guard::command]
 pub fn tools_found() -> Found {
     let found = |name| crate::build::found_tool(name).ok().map(|p| p.to_string_lossy().into_owned());
     Found { texmark: found("texmark"), quarto: found("quarto"), latexmk: found("latexmk"), pandoc: found("pandoc") }
 }
 
 /// A file chosen for the tool `name`; none when the dialog was cancelled.
-#[tauri::command]
+#[papers_guard::command]
 pub async fn choose_tool(app: AppHandle, name: String) -> Option<String> {
     app.dialog()
         .file()

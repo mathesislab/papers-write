@@ -1,5 +1,5 @@
-//! A file or folder moved to the Trash, as the Finder does: taken back from there, not deleted (as papers-review). On
-//! Linux the desktop's Trash (`gio trash`, the freedesktop.org one).
+//! A file or folder moved to the Trash, as the Finder does: taken back from there, not deleted. On Linux the
+//! desktop's Trash (`gio trash`, the freedesktop.org one).
 
 use std::path::Path;
 
@@ -34,7 +34,7 @@ mod tests {
     #[test]
     #[ignore]
     fn a_folder_goes_to_the_trash() {
-        let dir = std::env::temp_dir().join("papers-write-trash-test");
+        let dir = std::env::temp_dir().join("papers-app-trash-test");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("a.txt"), "taken back from the Trash").unwrap();
         trash(&dir).unwrap();

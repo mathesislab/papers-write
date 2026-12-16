@@ -1,15 +1,20 @@
 {
   "name": "papers-write",
-  "version": "0.8.0",
+  "workspaces": [
+    "apps/review"
+  ],
+  "version": "0.9.3",
   "description": "Write papers in plain text: Markdown and LaTeX, cited from the papers library, built with texmark",
   "type": "module",
   "scripts": {
     "dev": "svelte-kit sync && vite dev",
     "build": "svelte-kit sync && vite build",
+    "prepare": "svelte-kit sync || echo ''",
     "preview": "vite preview",
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
     "test": "node --test scripts/*.test.ts",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "review": "npm run tauri --workspace apps/review --"
   },
   "exports": {
     "./editor": {
@@ -39,7 +44,7 @@
     "@codemirror/view": "^6.43.15",
     "@lezer/highlight": "^1.2.5",
     "@lezer/markdown": "^1.8.1",
-    "@tauri-apps/api": "^2",
+    "@tauri-apps/api": "~2.12.4",
     "@tauri-apps/plugin-opener": "^2.7.2",
     "pdfjs-dist": "^6.5.438",
     "tauri-plugin-pdfkit-api": "github:mathesislab/tauri-plugin-pdfkit#v0.7.1"

@@ -1,6 +1,6 @@
-/* The card of a project over the window (ProjectCard; papers-review's card.css): the sheet at the top centre and its
-   fields; absolute, not fixed: WebKit tints the title bar with what is fixed at the top of the page. The fields'
-   rules weigh least (:where), so a component within a card keeps its own. */
+/* The card of a project over the window (Papers Write's ProjectCard, Papers Review's InfoCard and NewProjectCard):
+   the sheet at the top centre and its fields; absolute, not fixed: WebKit tints the title bar with what is fixed at
+   the top of the page. The fields' rules weigh least (:where), so a component within a card keeps its own. */
 
 .scrim {
   position: absolute;

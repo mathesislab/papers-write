@@ -53,9 +53,10 @@ pub fn subscribe(folder: &Path, recursive: bool, handler: impl Fn(&notify::Event
     if watching.watcher.is_none() {
         let watcher = notify::recommended_watcher(|event: notify::Result<notify::Event>| {
             let Ok(event) = event else { return };
-            let handlers: Vec<Handler> = HANDLERS.lock().unwrap().values().cloned().collect();
+            let handlers: Vec<Handler> = HANDLERS.lock().unwrap_or_else(|e| e.into_inner()).values().cloned().collect();
+            // each on its own: one that fails does not keep the others from the change, nor end the watching
             for handler in handlers {
-                handler(&event);
+                papers_guard::isolated("a change of a file followed", || handler(&event));
             }
         })
         .map_err(|e| format!("the file system is not watched ({e})"))?;

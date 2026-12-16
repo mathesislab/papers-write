@@ -168,36 +168,43 @@ pub fn import(current: &str, file: &str, people: &[String], author: &str, untrac
         Some((utf16_of(current, start), utf16_of(current, end)))
     };
     for mark in marked.marks {
-        match mark {
-            Mark::Suggestion { at, insert, note, line } => {
-                let (who, note) = named(note.as_deref(), people, author);
-                let old = &original[at.clone()];
-                if old == insert {
-                    continue;
-                }
-                match place(&at) {
-                    Some((from, to)) => {
-                        let record = NewRecord::suggestion(from, to, insert);
-                        out.suggestions.push((who, if let Some(note) = note { record.note(note) } else { record }));
+        let line = match &mark { Mark::Suggestion { line, .. } | Mark::Comment { line, .. } => *line };
+        // each mark on its own: one that cannot be placed said, the others imported
+        let placed = papers_guard::isolated(format!("the mark at line {line}"), || {
+            match mark {
+                Mark::Suggestion { at, insert, note, line } => {
+                    let (who, note) = named(note.as_deref(), people, author);
+                    let old = &original[at.clone()];
+                    if old == insert {
+                        return;
                     }
-                    None => out.unplaced.push(format!("line {line}, {who}: {} (the text there has changed)", say_change(old, &insert))),
+                    match place(&at) {
+                        Some((from, to)) => {
+                            let record = NewRecord::suggestion(from, to, insert);
+                            out.suggestions.push((who, if let Some(note) = note { record.note(note) } else { record }));
+                        }
+                        None => out.unplaced.push(format!("line {line}, {who}: {} (the text there has changed)", say_change(old, &insert))),
+                    }
+                }
+                Mark::Comment { at, note, line } => {
+                    let (who, note) = named(Some(&note), people, author);
+                    let Some(note) = note else {
+                        out.unplaced.push(format!("line {line}, {who}: a comment with nothing in it (left out)"));
+                        return;
+                    };
+                    match place(&at) {
+                        Some((from, to)) => out.comments.push((who, NewRecord::comment(from, to, note))),
+                        None => out.unplaced.push(format!(
+                            "line {line}, {who}: comment “{}” on “{}” (the text there has changed)",
+                            short(&note),
+                            short(&original[at])
+                        )),
+                    }
                 }
             }
-            Mark::Comment { at, note, line } => {
-                let (who, note) = named(Some(&note), people, author);
-                let Some(note) = note else {
-                    out.unplaced.push(format!("line {line}, {who}: a comment with nothing in it (left out)"));
-                    continue;
-                };
-                match place(&at) {
-                    Some((from, to)) => out.comments.push((who, NewRecord::comment(from, to, note))),
-                    None => out.unplaced.push(format!(
-                        "line {line}, {who}: comment “{}” on “{}” (the text there has changed)",
-                        short(&note),
-                        short(&original[at])
-                    )),
-                }
-            }
+        });
+        if placed.is_none() {
+            out.unplaced.push(format!("line {line}: a mark that could not be read (left out)"));
         }
     }
     if untracked {

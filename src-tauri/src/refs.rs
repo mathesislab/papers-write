@@ -104,7 +104,7 @@ pub fn unload(app: &AppHandle, label: &str) {
 }
 
 /// The papers matching `query`, at most `limit`.
-#[tauri::command]
+#[papers_guard::command]
 pub async fn references(window: Webview, query: String, limit: usize, text: String) -> Result<Found, String> {
     let refs = references_of(&window, &text);
     refs.error().map_or(Ok(()), |e| Err(e.to_string()))?;
@@ -112,7 +112,7 @@ pub async fn references(window: Webview, query: String, limit: usize, text: Stri
 }
 
 /// The papers closest to `selected` (a reference as written, a title), at most `limit`.
-#[tauri::command]
+#[papers_guard::command]
 pub async fn closest_references(window: Webview, selected: String, limit: usize, text: String) -> Result<Found, String> {
     let refs = references_of(&window, &text);
     refs.error().map_or(Ok(()), |e| Err(e.to_string()))?;
@@ -120,19 +120,19 @@ pub async fn closest_references(window: Webview, selected: String, limit: usize,
 }
 
 /// What the references' `.bib` files have that could not be read and was left out, one line each.
-#[tauri::command]
+#[papers_guard::command]
 pub async fn references_left_out(window: Webview, text: String) -> Vec<String> {
     references_of(&window, &text).dropped()
 }
 
 /// The `.bib` files the references are read from.
-#[tauri::command]
+#[papers_guard::command]
 pub async fn reference_sources(window: Webview, text: String) -> Vec<String> {
     references_of(&window, &text).sources().iter().map(|p| p.to_string_lossy().into_owned()).collect()
 }
 
 /// The key cited in the document: in its `.bib`, copied there from the references if it is not.
-#[tauri::command]
+#[papers_guard::command]
 pub async fn cite_key(window: Webview, key: String, text: String) -> Result<Cited, String> {
     let Some(path) = crate::documents::path_of(window.app_handle(), window.label()) else {
         return Err("Save the document first, to give it a bibliography".into());
@@ -162,7 +162,7 @@ pub(crate) fn own_bibs(window: &Webview, text: &str) -> Vec<PathBuf> {
 
 /// The references offered for a citation key typed so far: the document's own first, then the keys that start
 /// with it, then the other matches (`write_core::refs::candidates`).
-#[tauri::command]
+#[papers_guard::command]
 pub async fn cite_options(window: Webview, prefix: String, limit: usize, text: String) -> Vec<write_core::refs::Candidate> {
     let refs = references_of(&window, &text);
     write_core::refs::candidates(&refs, &prefix, &own_bibs(&window, &text), limit)
@@ -170,14 +170,14 @@ pub async fn cite_options(window: Webview, prefix: String, limit: usize, text: S
 
 /// The reference of citation key `key` (its author, year, title, container), from the document's bibliography or the
 /// library: what the editor shows on hovering a key. None when no file has it.
-#[tauri::command]
+#[papers_guard::command]
 pub async fn reference_of(window: Webview, key: String, text: String) -> Option<Item> {
     references_of(&window, &text).entry(&key).map(|e| e.item)
 }
 
 /// Of the citation `keys` of `text`, those neither the document's own bibliography nor the library has (the editor
 /// underlines them, 800 ms after the typing stops).
-#[tauri::command]
+#[papers_guard::command]
 pub async fn missing_keys(window: Webview, keys: Vec<String>, text: String) -> Vec<String> {
     // an untitled text has no bibliography yet: nothing to say until it is saved
     if crate::documents::path_of(window.app_handle(), window.label()).is_none() {
@@ -189,7 +189,7 @@ pub async fn missing_keys(window: Webview, keys: Vec<String>, text: String) -> V
 }
 
 /// The keys cited in `text` against those of the `.bib` files its front matter names (not the papers library).
-#[tauri::command]
+#[papers_guard::command]
 pub async fn bib_check(window: Webview, text: String) -> Result<Check, String> {
     let own = References::load(own_bibs(&window, &text));
     if let Some(e) = own.error() {
@@ -210,7 +210,7 @@ pub async fn bib_check(window: Webview, text: String) -> Result<Check, String> {
 /// The labels defined in the files a `.tex` document `\input`s, `\include`s or `\subfile`s (relative to its folder,
 /// followed to ten deep, as the build sees them): what the editor adds to the labels of the text when it flags a
 /// `\ref` to a label nothing defines. Empty for an untitled or non-LaTeX document.
-#[tauri::command]
+#[papers_guard::command]
 pub async fn document_labels(window: Webview, text: String) -> Vec<String> {
     match crate::documents::path_of(window.app_handle(), window.label()) {
         Some(path) if write_core::latex::is_latex(&path) => write_core::latex::included_labels(&path, &text),

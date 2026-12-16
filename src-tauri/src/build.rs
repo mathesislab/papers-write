@@ -539,7 +539,8 @@ fn mark_markdown_lines(errors: &mut [LatexError], markdown: &str, tex: &str) {
     for e in errors {
         let Some(n) = e.line else { continue };
         let text = tex_lines.get((n as usize).wrapping_sub(1)).copied().or(e.context.as_deref());
-        e.md_line = text.and_then(|t| write_core::srcmap::markdown_line(markdown, t));
+        // a line that cannot be matched: the error without it, the build's status kept
+        e.md_line = text.and_then(|t| papers_guard::isolated(format!("the build error at line {n}"), || write_core::srcmap::markdown_line(markdown, t)).flatten());
     }
 }
 
@@ -604,7 +605,7 @@ pub struct Outputs {
 }
 
 /// The outputs the page's document can be built to (the Build menu).
-#[tauri::command]
+#[papers_guard::command]
 pub fn build_outputs(window: Webview) -> Result<Outputs, String> {
     let file = document_of(&window)?;
     let chosen = output_chosen(window.app_handle(), &file);
@@ -612,7 +613,7 @@ pub fn build_outputs(window: Webview) -> Result<Outputs, String> {
 }
 
 /// The output Build makes of the page's document, chosen in the Build menu.
-#[tauri::command]
+#[papers_guard::command]
 pub fn set_build_output(window: Webview, to: String) -> Result<Outputs, String> {
     let file = document_of(&window)?;
     crate::projects::with_saved(window.app_handle(), |saved| saved.outputs.insert(file.clone(), to));
@@ -620,7 +621,7 @@ pub fn set_build_output(window: Webview, to: String) -> Result<Outputs, String> 
 }
 
 /// An output that is no PDF opened in its own app (the browser for HTML): Build ▸ Show Output, Open in Browser.
-#[tauri::command]
+#[papers_guard::command]
 pub fn open_output(path: String) -> Result<(), String> {
     tauri_plugin_opener::open_path(&path, None::<&str>).map_err(|e| format!("{path}: {e}"))
 }
@@ -1049,7 +1050,7 @@ fn document_of(window: &Webview) -> Result<PathBuf, String> {
 /// Build (⇧⌘B), or with `show` Build and Show (⌥⇧⌘B). The page has written the document. With a build profile
 /// active (`profiles.rs`: Build with), what it says: its command run (one at a time per project), or nothing but its
 /// PDF shown; without, the document in front built by texmark, Quarto or latexmk.
-#[tauri::command]
+#[papers_guard::command]
 pub fn build(app: AppHandle, window: Webview, show: bool) -> Result<(), String> {
     // a PDF's tab builds with the project's Build With profile (it has no text of its own to build)
     let file = match document_of(&window) {
@@ -1144,7 +1145,7 @@ fn run_profile(profile: &Profile, root: &Path) -> Status {
 }
 
 /// The marked-up PDF of the document against `earlier`.
-#[tauri::command]
+#[papers_guard::command]
 pub fn marked_up(app: AppHandle, window: Webview, earlier: Earlier) -> Result<(), String> {
     let file = document_of(&window)?;
     request(&app, &window, file, Job::Diff(earlier));
@@ -1153,7 +1154,7 @@ pub fn marked_up(app: AppHandle, window: Webview, earlier: Earlier) -> Result<()
 
 /// The versions of the window's document in git: the tags, and the last 30 commits that touched it (`git`); none
 /// when it is not in a repository.
-#[tauri::command]
+#[papers_guard::command]
 pub async fn revisions(window: Webview) -> Result<Vec<Revision>, String> {
     let file = document_of(&window)?;
     tauri::async_runtime::spawn_blocking(move || git::revisions_of(&file))
@@ -1162,7 +1163,7 @@ pub async fn revisions(window: Webview) -> Result<Vec<Revision>, String> {
 }
 
 /// The file to compare with, chosen in a dialog; none when it was cancelled.
-#[tauri::command]
+#[papers_guard::command]
 pub async fn earlier_file(app: AppHandle, window: Webview) -> Result<Option<String>, String> {
     let mut dialog = app
         .dialog()
@@ -1181,7 +1182,7 @@ pub async fn earlier_file(app: AppHandle, window: Webview) -> Result<Option<Stri
 }
 
 /// The file shown in Finder.
-#[tauri::command]
+#[papers_guard::command]
 pub fn reveal(path: String) -> Result<(), String> {
     #[cfg(target_os = "linux")]
     if shown_in_files(Path::new(&path), false).is_ok() {
@@ -1223,7 +1224,7 @@ pub fn shown_in_files(path: &Path, folder: bool) -> Result<(), String> {
 }
 
 /// A file opened in a tab (the LaTeX log as text).
-#[tauri::command]
+#[papers_guard::command]
 pub fn open_document(app: AppHandle, path: String) -> Result<(), String> {
     documents::open_file(&app, Path::new(&path))
 }

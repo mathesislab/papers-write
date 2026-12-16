@@ -53,7 +53,7 @@ fn read(app: &AppHandle, path: &str) -> Option<Stored> {
 }
 
 /// The draft of the file at `path`, if there is one.
-#[tauri::command]
+#[papers_guard::command]
 pub fn draft_read(app: AppHandle, path: String) -> Option<Draft> {
     let stored = read(&app, &path)?;
     let now = fs::read(Path::new(&path)).ok();
@@ -62,7 +62,7 @@ pub fn draft_read(app: AppHandle, path: String) -> Option<Draft> {
 }
 
 /// The draft of the file at `path` kept: `text` as typed, over `base`, the file's text as last read or saved.
-#[tauri::command]
+#[papers_guard::command]
 pub fn draft_write(app: AppHandle, path: String, text: String, base: String) -> Result<(), String> {
     let file = file_of(&app, &path)?;
     fs::create_dir_all(dir(&app)?).map_err(|e| e.to_string())?;
@@ -78,7 +78,7 @@ pub fn draft_write(app: AppHandle, path: String, text: String, base: String) -> 
 }
 
 /// The draft of the file at `path` gone (saved, or discarded).
-#[tauri::command]
+#[papers_guard::command]
 pub fn draft_drop(app: AppHandle, path: String) {
     drop_draft(&app, Path::new(&path));
 }

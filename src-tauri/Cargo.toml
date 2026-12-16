@@ -1,6 +1,6 @@
 [package]
 name = "papers-write"
-version = "0.8.0"
+version = "0.9.3"
 description = "Write papers in plain text: Markdown and LaTeX, cited from the papers library, built with texmark"
 authors = ["Alexander Robinson"]
 edition = "2024"
@@ -32,6 +32,10 @@ tauri-plugin-pdfkit = { git = "https://github.com/mathesislab/tauri-plugin-pdfki
 papers-write-core = { version = "0.1.0", path = "../crates/core" }
 # the windows and their tabs, as Papers Review has them
 papers-tabs = { version = "0.1.0", path = "../crates/tabs" }
+# a panic logged, told, and kept to its command or item
+papers-guard = { version = "0.1.0", path = "../crates/guard" }
+# the updates and the Trash, as both apps have them
+papers-app = { path = "../crates/app" }
 # the .bib files watched (papers-core, as papers-write-core has it)
 papers-core = { git = "https://github.com/mathesislab/papers-desktop", tag = "v0.10.1" }
 

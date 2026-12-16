@@ -193,7 +193,7 @@ pub fn kept_pdf(app: &AppHandle, root: &Path) -> Option<PathBuf> {
 }
 
 /// Build ▸ Also Build on Save for the page's project, on or off.
-#[tauri::command]
+#[papers_guard::command]
 pub fn set_build_on_save(window: Webview, on: bool) -> Result<Profiles, String> {
     let app = window.app_handle();
     let source = documents::path_of(app, window.label()).ok_or("Save the document first")?;
@@ -209,7 +209,7 @@ pub fn set_build_on_save(window: Webview, on: bool) -> Result<Profiles, String> 
 }
 
 /// The build profiles of the page's document.
-#[tauri::command]
+#[papers_guard::command]
 pub fn build_profiles(window: Webview) -> Profiles {
     match documents::path_of(window.app_handle(), window.label()) {
         Some(source) => profiles_of(window.app_handle(), &source),
@@ -218,7 +218,7 @@ pub fn build_profiles(window: Webview) -> Profiles {
 }
 
 /// The profile `name` Build runs, chosen for the page's document and its project (none: the document, as always).
-#[tauri::command]
+#[papers_guard::command]
 pub fn set_build_profile(window: Webview, name: Option<String>) -> Result<Profiles, String> {
     let app = window.app_handle();
     let source = documents::path_of(app, window.label()).ok_or("Save the document first")?;
@@ -235,7 +235,7 @@ pub fn set_build_profile(window: Webview, name: Option<String>) -> Result<Profil
 /// The profile `name` chosen to run in the background of the page's project (none: nothing). What ran there is
 /// stopped (unless started elsewhere); a `watch` profile's command is started, unless it runs already in the project's
 /// folder.
-#[tauri::command]
+#[papers_guard::command]
 pub fn set_background(window: Webview, name: Option<String>) -> Result<Profiles, String> {
     let app = window.app_handle();
     let source = documents::path_of(app, window.label()).ok_or("Save the document first")?;
@@ -253,7 +253,7 @@ pub fn set_background(window: Webview, name: Option<String>) -> Result<Profiles,
 
 /// The Build button's ▶ (and the PDF shown beside a text: `play` true, `only` paused ones): what was chosen for the
 /// background of the page's project started; its ❚❚ (`play` false): stopped, still chosen.
-#[tauri::command]
+#[papers_guard::command]
 pub fn background_play(window: Webview, play: bool) -> Result<Profiles, String> {
     let app = window.app_handle();
     let source = documents::path_of(app, window.label()).ok_or("Save the document first")?;
@@ -321,7 +321,7 @@ pub fn saved(app: &AppHandle, label: &str, path: &Path) {
 }
 
 /// The folder of the profiles of the page's project, made if missing, shown in the file manager.
-#[tauri::command]
+#[papers_guard::command]
 pub fn reveal_profiles(window: Webview) -> Result<(), String> {
     let source = documents::path_of(window.app_handle(), window.label()).ok_or("Save the document first")?;
     let root = project::find(&source).ok_or("Not in a project")?;

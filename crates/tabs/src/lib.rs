@@ -414,7 +414,8 @@ fn host(app: &AppHandle) -> &dyn Host {
 
 fn with_tabs<T>(app: &AppHandle, f: impl FnOnce(&mut HashMap<String, Win>) -> T) -> T {
     let state = app.state::<Tabs>();
-    let mut windows = state.windows.lock().unwrap();
+    // a panic while it was held (a command's, an item's: papers-guard) leaves it as it was, not unusable for good
+    let mut windows = state.windows.lock().unwrap_or_else(|e| e.into_inner());
     f(&mut windows)
 }
 
@@ -1915,6 +1916,11 @@ fn restore_project(app: &AppHandle, root: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// A project of the windows opened again at the start, on its own: should it fail, the others still open.
+fn restored(app: &AppHandle, root: &Path, target: Target) -> Result<(), String> {
+    papers_guard::sync_result(&format!("opening {} again", root.display()), || show_project(app, root, target))
+}
+
 /// The windows open as the app last quit, opened again, each project with its tabs, the one shown first in front;
 /// whether any was.
 pub fn restore(app: &AppHandle) -> bool {
@@ -1929,7 +1935,7 @@ pub fn restore(app: &AppHandle) -> bool {
         let window = match projects.split_first() {
             Some((first, rest)) => {
                 // the first in a new window, the others behind it in the same window, the first shown last
-                if let Err(e) = show_project(app, first, Target::New) {
+                if let Err(e) = restored(app, first, Target::New) {
                     eprintln!("{e}");
                     continue;
                 }
@@ -1937,11 +1943,11 @@ pub fn restore(app: &AppHandle) -> bool {
                     continue;
                 };
                 for project in rest.iter().rev() {
-                    if let Err(e) = show_project(app, project, Target::Window(window.clone())) {
+                    if let Err(e) = restored(app, project, Target::Window(window.clone())) {
                         eprintln!("{e}");
                     }
                 }
-                let _ = show_project(app, first, Target::Window(window.clone()));
+                let _ = restored(app, first, Target::Window(window.clone()));
                 window
             }
             // a window of loose files only
@@ -2070,7 +2076,7 @@ pub mod commands {
     use super::{Sidebar, Tab, Tabs, host, pages_of_set, project_of_page, title_of, with_tabs};
 
     /// The tabs of the asking page's set, in order.
-    #[tauri::command]
+    #[papers_guard::command]
     pub fn tab_strip(page: Webview) -> Vec<Tab> {
         let app = page.app_handle();
         let (pages, front, project) = with_tabs(app, |w| {
@@ -2094,25 +2100,25 @@ pub mod commands {
 
 
     /// A tab chosen.
-    #[tauri::command]
+    #[papers_guard::command]
     pub fn select_tab(app: AppHandle, label: String) {
         super::select(&app, &label);
     }
 
     /// A tab's close button.
-    #[tauri::command]
+    #[papers_guard::command]
     pub fn close_tab(app: AppHandle, label: String) {
         super::close(&app, &label);
     }
 
     /// A tab dragged to place `to` in the strip.
-    #[tauri::command]
+    #[papers_guard::command]
     pub fn move_tab(app: AppHandle, label: String, to: usize) {
         super::move_tab(&app, &label, to);
     }
 
     /// The sidebar of the asking page's project.
-    #[tauri::command]
+    #[papers_guard::command]
     pub fn sidebar(page: Webview) -> Sidebar {
         let app = page.app_handle();
         let root = project_of_page(app, page.label());
@@ -2123,7 +2129,7 @@ pub mod commands {
 
     /// The sidebar of the asking page's project changed: kept, and the project's other pages told
     /// (`sidebar-changed`).
-    #[tauri::command]
+    #[papers_guard::command]
     pub fn set_sidebar(page: Webview, sidebar: Sidebar) {
         let app = page.app_handle();
         let root = project_of_page(app, page.label());
@@ -2137,26 +2143,26 @@ pub mod commands {
 
     /// ⌃Tab (`by` 1) or ⌃⇧Tab (-1) in a page: Switch to Recent Tab. GTK takes no Tab as a menu's key, so the page
     /// says it.
-    #[tauri::command]
+    #[papers_guard::command]
     pub fn recent_tab(app: AppHandle, by: isize) {
         super::recent(&app, by);
     }
 
     /// ⌃ let go in a page: Switch to Recent Tab over.
-    #[tauri::command]
+    #[papers_guard::command]
     pub fn recent_done(app: AppHandle) {
         super::recent_done(&app);
     }
 
     /// The asking page is drawn: it may be shown (`ready`).
-    #[tauri::command]
+    #[papers_guard::command]
     pub fn page_ready(page: Webview) {
         eprintln!("[papers-write {}] page {} drawn", super::stamp(), page.label());
         super::ready(page.app_handle(), page.label());
     }
 
     /// Whether the asking page is the tab in front of its window (else it is told `tab-shown` when it comes).
-    #[tauri::command]
+    #[papers_guard::command]
     pub fn page_in_front(page: Webview) -> bool {
         let app = page.app_handle();
         let window = page.window().label().to_string();
@@ -2164,7 +2170,7 @@ pub mod commands {
     }
 
     /// The folders open in the file tree of the asking page's project.
-    #[tauri::command]
+    #[papers_guard::command]
     pub fn folders(page: Webview) -> Vec<String> {
         let app = page.app_handle();
         let root = project_of_page(app, page.label());
@@ -2173,7 +2179,7 @@ pub mod commands {
 
     /// The folders open in the file tree of the asking page's project changed: the project's other pages told
     /// (`folders-changed`).
-    #[tauri::command]
+    #[papers_guard::command]
     pub fn set_folders(page: Webview, folders: Vec<String>) {
         let app = page.app_handle();
         let root = project_of_page(app, page.label());

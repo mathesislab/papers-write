@@ -1,5 +1,5 @@
-/* What the tabs of the settings window share (src/routes/settings, `<main class="settings">`), as Papers Desktop and
-   Papers Review have them, for the apps to be set alike: the cards of a tab and their headings,
+/* What the tabs of the settings window share (src/routes/settings, `<main class="settings">`), of both apps, as Papers
+   Desktop has them, for the apps to be set alike: the cards of a tab and their headings,
    the row of a setting (its label and hint, the control at the end), the fields, buttons and menus, the switches.
    `:where` leaves each rule the weight of its last selector, which the page's own styles add to. */
 

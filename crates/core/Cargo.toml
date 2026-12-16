@@ -10,12 +10,14 @@ license = "MIT"
 name = "write_core"
 
 [dependencies]
+# one record, one file of many that fails left out, the others kept (papers-guard)
+papers-guard = { version = "0.1.0", path = "../guard" }
 serde = { version = "1", features = ["derive"] }
 # the references: the .bib files loaded and searched (papers-core, in papers-desktop), and where papers keeps its
 # library (papers-rs, at the commit papers-desktop builds with)
 papers-core = { git = "https://github.com/mathesislab/papers-desktop", tag = "v0.10.1" }
 papers-rs = { git = "https://github.com/mathesislab/papers-rs", rev = "40d17b600c18c1f615e256ea7969ebf1f56e1641" }
-similar = "2"
+similar = "3"
 sha1_smol = "1"
 toml = "0.8"
 # write.toml read as written and changed key by key, its comments kept
@@ -30,3 +32,7 @@ ignore = "0.4"
 globset = "0.4"
 # a .review file is a zip (as the updater's, in the lock already)
 zip = { version = "9", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+# properties of any text a user may have (properties.rs)
+proptest = "1"

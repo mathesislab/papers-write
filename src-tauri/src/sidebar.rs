@@ -42,7 +42,7 @@ struct ReplaceAll {
 }
 
 /// The files of the project at `root`, as a tree; `write.toml` left out.
-#[tauri::command]
+#[papers_guard::command]
 pub async fn project_files(root: String) -> Result<Vec<Node>, String> {
     tauri::async_runtime::spawn_blocking(move || files::tree(Path::new(&root), &[write_core::project::MANIFEST]))
         .await
@@ -50,7 +50,7 @@ pub async fn project_files(root: String) -> Result<Vec<Node>, String> {
 }
 
 /// Go to File: the files of the project of the asking page that can be opened (none outside a project).
-#[tauri::command]
+#[papers_guard::command]
 pub async fn project_file_list(window: tauri::Webview) -> Vec<search::Listed> {
     let Some(root) = crate::tabs::project_of_page(window.app_handle(), window.label()) else {
         return Vec::new();
@@ -75,7 +75,7 @@ pub async fn project_file_list(window: tauri::Webview) -> Vec<search::Listed> {
 }
 
 /// The matches of a query in the files of the project at `root`.
-#[tauri::command]
+#[papers_guard::command]
 pub async fn search_project(root: String, query: Query) -> Result<Vec<FileHits>, String> {
     tauri::async_runtime::spawn_blocking(move || search::search(Path::new(&root), &query, MOST))
         .await
@@ -85,12 +85,13 @@ pub async fn search_project(root: String, query: Query) -> Result<Vec<FileHits>,
 /// The matches of a query replaced in the files `paths`; how many. A file a window shows is replaced in the window's
 /// text (`replace-all`), where it can be undone and is saved as the window saves; its matches are counted on disk.
 /// The others are written. The files that could not be are told in the error, with how many were replaced in the rest.
-#[tauri::command]
+#[papers_guard::command]
 pub async fn replace_in_project(app: AppHandle, query: Query, with: String, paths: Vec<String>) -> Result<usize, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let (mut count, mut failed) = (0, Vec::new());
         for path in &paths {
-            match replace_in(&app, Path::new(path), &query, &with) {
+            // each file on its own: one that fails listed, the count of the others kept
+            match papers_guard::sync_result(&format!("replacing in {path}"), || replace_in(&app, Path::new(path), &query, &with)) {
                 Ok(n) => count += n,
                 Err(e) => failed.push(format!("{path}: {e}")),
             }
@@ -120,7 +121,7 @@ fn replace_in(app: &AppHandle, path: &Path, query: &Query, with: &str) -> Result
 }
 
 /// A file opened (as File ▸ Open does) with the match at `at..end` selected. A PDF is opened only.
-#[tauri::command]
+#[papers_guard::command]
 pub fn open_at(app: AppHandle, path: String, at: usize, end: usize) -> Result<(), String> {
     go_to(&app, Path::new(&path), GoTo { at, end, mark: false })
 }
@@ -148,7 +149,7 @@ fn go_to(app: &AppHandle, path: &Path, go: GoTo) -> Result<(), String> {
 }
 
 /// The match to select once the window's document has loaded, if one waits.
-#[tauri::command]
+#[papers_guard::command]
 pub fn pending_go_to(window: Webview) -> Option<GoTo> {
     window.state::<GoTos>().0.lock().unwrap().remove(window.label())
 }
@@ -159,7 +160,7 @@ pub fn closed(app: &AppHandle, label: &str) {
 }
 
 /// A new, empty file `name` in `folder`, opened; its path. One already there is an error.
-#[tauri::command]
+#[papers_guard::command]
 pub fn new_markdown_file(app: AppHandle, folder: String, name: String) -> Result<String, String> {
     let path: PathBuf = Path::new(&folder).join(&name);
     OpenOptions::new()
@@ -172,7 +173,7 @@ pub fn new_markdown_file(app: AppHandle, folder: String, name: String) -> Result
 }
 
 /// A file or folder moved to the Trash. A window that shows a file of it keeps its text: the file is gone from disk.
-#[tauri::command]
+#[papers_guard::command]
 pub fn trash_path(path: String) -> Result<(), String> {
-    crate::trash::trash(Path::new(&path))
+    papers_app::trash::trash(Path::new(&path))
 }

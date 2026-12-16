@@ -1,6 +1,17 @@
 [workspace]
 resolver = "3"
-members = ["src-tauri", "crates/core", "crates/cli", "crates/tabs"]
+members = [
+  "src-tauri",
+  "crates/core",
+  "crates/cli",
+  "crates/tabs",
+  "crates/guard",
+  "crates/guard/macros",
+  "crates/app",
+  # Papers Review: its app and its projects (review.toml)
+  "apps/review/src-tauri",
+  "apps/review/crates/core",
+]
 exclude = ["crates/patched"]
 
 # muda (Tauri's menus) with a fix of its GTK context menu: a menu GTK did not show (Wayland) froze the app,

@@ -1,0 +1,8 @@
+[package]
+name = "papers-guard"
+version = "0.1.0"
+edition = "2024"
+description = "What goes wrong inside a Papers app said and kept to the part it happened in: a panic logged and told, a command answered with it, one item of many left out"
+
+[dependencies]
+papers-guard-macros = { version = "0.1.0", path = "macros" }

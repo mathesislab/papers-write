@@ -27,41 +27,58 @@ mod spelling;
 mod state;
 mod tabs;
 mod undo;
-mod trash;
-mod update;
 mod printpdf;
 mod watch;
 mod watchdog;
 mod zen;
 
 use tauri::{AppHandle, DragDropEvent, Manager, RunEvent, State, WebviewEvent, WindowEvent};
-use update::{Available, Installed, Updates};
+use papers_app::update::{self, Available, Installed, Updates};
+
+/// The panics of the start, before any page listened, for the page in view to say (papers_guard::untold).
+#[papers_guard::command]
+fn untold_errors() -> Vec<String> {
+    papers_guard::untold()
+}
 
 /// Look for an update now.
-#[tauri::command]
+#[papers_guard::command]
 async fn check_update(app: AppHandle) -> Result<Option<Available>, String> {
     update::check(&app).await
 }
 
 /// The update found by the last look, if any.
-#[tauri::command]
+#[papers_guard::command]
 fn found_update(updates: State<'_, Updates>) -> Option<Available> {
     updates.available()
 }
 
 /// The update installed just before this start, if any.
-#[tauri::command]
+#[papers_guard::command]
 fn installed_update(updates: State<'_, Updates>) -> Option<Installed> {
     updates.installed()
 }
 
 /// Install the update found, and restart.
-#[tauri::command]
+#[papers_guard::command]
 async fn install_update(app: AppHandle) -> Result<(), String> {
     update::install(&app).await
 }
 
+/// The log of the panics: the system's place for the app's logs (where Console finds them on macOS).
+fn panic_log() -> std::path::PathBuf {
+    let home = std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
+    let logs = if cfg!(target_os = "macos") {
+        home.join("Library/Logs")
+    } else {
+        std::env::var_os("XDG_STATE_HOME").map(std::path::PathBuf::from).unwrap_or_else(|| home.join(".local/state"))
+    };
+    logs.join("papers-write").join("panics.log")
+}
+
 pub fn run() {
+    // first: a panic of any thread from now on logged (and told to the windows once there are some)
+    papers_guard::install(panic_log());
     eprintln!("[papers-write {}] start", papers_tabs::stamp());
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
@@ -86,6 +103,11 @@ pub fn run() {
         .manage(sidebar::GoTos::default())
         .manage(notes::Started::default())
         .setup(|app| {
+            // a panic told to the windows, which say it (Frame, internalErrors), with where it is logged
+            let handle = app.handle().clone();
+            papers_guard::tell_with(move |what| {
+                let _ = tauri::Emitter::emit(&handle, "internal-error", what);
+            });
             settings::init(app.handle());
             // the folders of the project bar are projects from the start, a `write.toml` or not (project::find)
             projects::with_saved(app.handle(), |_| ());
@@ -100,7 +122,7 @@ pub fn run() {
             app.manage(Updates::new(app.handle()));
             app.set_menu(menu::build(app.handle())?)?;
             app.on_menu_event(menu::on_event);
-            update::watch(app.handle());
+            update::watch(app.handle(), |_| crate::settings::get().check_updates);
             // after an update, the Settings window tells of it
             if app.state::<Updates>().installed().is_some() {
                 settings::show(app.handle(), Some("updates"));
@@ -129,6 +151,7 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            untold_errors,
             settings::toggle_live_preview,
             build::build_outputs,
             projects::tools_of,
@@ -280,6 +303,7 @@ pub fn run() {
             projects::create_project,
             projects::choose_in_project,
             projects::choose_project,
+            projects::locate_project,
             sidebar::project_files,
             sidebar::project_file_list,
             sidebar::search_project,
@@ -362,4 +386,21 @@ pub fn run() {
             }
             _ => {}
         });
+}
+
+#[cfg(test)]
+mod tests {
+    /// Every command of the app is `papers_guard::command`: a panic in one is its error, not the page left waiting
+    /// or the app ended.
+    #[test]
+    fn every_command_is_guarded() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let unguarded = ["#[tauri", "::command"].concat();
+        for dir in [root.join("src"), root.join("../crates/tabs/src")] {
+            for entry in std::fs::read_dir(&dir).unwrap().flatten() {
+                let text = std::fs::read_to_string(entry.path()).unwrap_or_default();
+                assert!(!text.contains(&unguarded), "{}: a command not guarded: #[papers_guard::command]", entry.path().display());
+            }
+        }
+    }
 }

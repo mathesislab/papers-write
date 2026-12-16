@@ -170,7 +170,7 @@ pub struct WholeOutline {
     headings: Vec<OutlineHeading>,
 }
 
-#[tauri::command]
+#[papers_guard::command]
 pub fn document_outline(window: Webview) -> Option<WholeOutline> {
     let path = documents::path_of(window.app_handle(), window.label())?;
     let files = write_core::refs::document_files(&path)?;
@@ -189,7 +189,7 @@ pub fn document_outline(window: Webview) -> Option<WholeOutline> {
 /// Where the `nth` heading (from 0) of the text `title` is in the Markdown file `path`, by its line's offset (UTF-16): for a
 /// heading of another file of the outline to be gone to. Its `#`s and attributes (`{#sec:x}`) left out; fenced code
 /// passed over.
-#[tauri::command]
+#[papers_guard::command]
 pub fn heading_place(path: String, title: String, nth: usize) -> Option<usize> {
     let text = std::fs::read_to_string(&path).ok()?;
     let want = title.trim();
@@ -219,7 +219,7 @@ const LARGEST: u64 = 5 * 1024 * 1024;
 pub const SUPERSEDED: &str = "superseded";
 
 /// The preview of `text`, as the document of this window reads it.
-#[tauri::command]
+#[papers_guard::command]
 pub async fn preview(window: Webview, text: String) -> Result<Preview, String> {
     // made ahead for this very text (a chapter beside the one read: `prepare_preview`)
     if let Some(path) = documents::path_of(window.app_handle(), window.label())
@@ -704,7 +704,7 @@ pub struct Neighbours {
     next: Option<Chapter>,
 }
 
-#[tauri::command]
+#[papers_guard::command]
 pub fn chapter_neighbours(path: String) -> Neighbours {
     let path = std::path::PathBuf::from(path);
     let Some(files) = write_core::refs::document_files(&path) else {
@@ -758,7 +758,7 @@ fn hash_of(text: &str) -> u64 {
 
 /// The preview of the file at `path` made ahead (the chapter linked before or after the one read), unless made already
 /// of its text as it is on disk.
-#[tauri::command]
+#[papers_guard::command]
 pub async fn prepare_preview(window: Webview, path: String) -> Result<(), String> {
     let path = PathBuf::from(path);
     let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;

@@ -426,6 +426,8 @@ export function rendered(sheet: string): Extension {
         "--md-quote": "var(--paper-muted, var(--muted))",
         "--md-quote-style": "normal",
       },
+      // the cursor among rendered text, where it is the only sign of the place typed at: thicker than in the source
+      "&.cm-live-preview .cm-cursor": { borderLeftWidth: "3px", marginLeft: "-1px" },
       "&.cm-live-preview .cm-scroller": {
         fontFamily: "var(--paper-font, var(--editor-font))",
         // the size on the text, not on the editor: the column's width (`--column`, in the editor's em) is then the
@@ -434,20 +436,10 @@ export function rendered(sheet: string): Extension {
       },
       "&.cm-live-preview .cm-content": { lineHeight: "var(--paper-line, 1.6)" },
       "&.cm-live-preview .cm-line": { textAlign: "justify", hyphens: "auto" },
-      // the suggestions as the preview has them: inserted in green, deleted in red (the review's colour is its author's)
-      "&.cm-live-preview .cm-review-ins, &.cm-live-preview .cm-review-acc": {
-        "--review-color": "var(--paper-ins, var(--review-author))",
-      },
-      "&.cm-live-preview .cm-review-del": {
-        "--review-color": "var(--paper-del, var(--review-author))",
-        color: "var(--review-color)",
-      },
+      // the notes of the review as the preview sets them (their colours are the same in the source: criticMode.ts)
       "&.cm-live-preview .cm-critic-note": {
         opacity: "1",
         font: "italic 0.78em/1.3 system-ui, sans-serif",
-        color: "var(--paper-muted, var(--muted))",
-        background: "var(--paper-code, transparent)",
-        borderRadius: "3px",
         padding: "0 0.35em",
       },
       // the lines' padding, without the readable column (which sets it otherwise)

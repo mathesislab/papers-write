@@ -32,9 +32,9 @@
   // it changes.
 
   import { readAloudItems, spokenOf } from "$lib/readAloud";
-  import { blockIndexAt, previewBlocks } from "$lib/previewBlocks";
+  import { blockIndexAt, pairBlocks, previewBlocks, previewParts } from "$lib/previewBlocks";
   import { slideCount } from "$lib/editor/slides";
-  import { toggleComment } from "@codemirror/commands";
+  import { moveLineDown, moveLineUp, toggleComment } from "@codemirror/commands";
   import { selectNextOccurrence } from "@codemirror/search";
   import GoToFile from "$lib/GoToFile.svelte";
   import { invoke } from "@tauri-apps/api/core";
@@ -42,12 +42,13 @@
   import { CheckMenuItem, Menu, MenuItem, PredefinedMenuItem } from "@tauri-apps/api/menu";
   import { LogicalPosition } from "@tauri-apps/api/dpi";
   import { onMount, untrack } from "svelte";
-  import { EditorView } from "@codemirror/view";
+  import { EditorView, keymap } from "@codemirror/view";
   import { EditorState } from "@codemirror/state";
   import { ensureSyntaxTree } from "@codemirror/language";
   import { getCurrentWebview } from "@tauri-apps/api/webview";
   import { part, popupReleased, ready } from "papers-write/project";
   import Preview from "$lib/Preview.svelte";
+  import PAGE from "$lib/preview.css?raw";
   import CommentBox from "$lib/CommentBox.svelte";
   import ReviewPanel from "$lib/ReviewPanel.svelte";
   import CriticPanel from "$lib/CriticPanel.svelte";
@@ -76,6 +77,7 @@
     type FindBar,
     type FindCommand,
     type Heading,
+    headingTitle,
     currentHeading,
     type ProjectQuery,
     type Format,
@@ -85,6 +87,9 @@
     keys,
     mac,
     type Mark,
+    setRendered,
+    keepPlace as keepEditorPlace,
+    toFile,
   } from "papers-write/editor";
   import Build from "$lib/Build.svelte";
   import Exchange from "$lib/Exchange.svelte";
@@ -98,6 +103,8 @@
   import { phrasesAt, plainOf } from "$lib/pdfSearch";
   import type { Spot } from "$lib/pdf";
   import { figureImage } from "$lib/pdfImage";
+  import { withImages } from "$lib/previewImages";
+  import { timed, waited, watchHeld } from "$lib/held";
   import type { GitState } from "$lib/git";
   import { listen } from "$lib/events";
   import { applyEditor, watchSettings, type Appearance, type Settings } from "$lib/settings";
@@ -336,7 +343,8 @@
 
   function changed(text: string) {
     typed = text;
-    if (previewing || previewTab) later();
+    if (previewing || previewTab || rendering) later();
+    if (previewing || previewTab) void quickPreview();
     session.reload(500);
     // the file is written half a second after the typing stops
     gitbar?.refresh(1500);
@@ -346,20 +354,125 @@
   let waiting: ReturnType<typeof setTimeout> | undefined;
   let following: ReturnType<typeof setTimeout> | undefined;
 
-  /** The preview asked for after the typing stops. */
-  function later() {
+  /** measuring (`measure`, side `race`): the whole runs not delayed, so that they end while letters are typed */
+  let hurried = false;
+  /** how long the last whole run of the preview took (ms) */
+  let wholeTook = 0;
+  /** The preview asked for after the typing stops: `unhurried`, once the block being typed shows as typed already
+   *  (`quickPreview`), so that the whole text is not made again at each short pause: after twice the time a whole run
+   *  takes (a slow computer, a long text: a longer pause). */
+  function later(unhurried = false) {
     clearTimeout(waiting);
-    waiting = setTimeout(refresh, 300);
+    waiting = setTimeout(refresh, unhurried && !hurried ? Math.min(Math.max(300, 2 * wholeTook), 8000) : 300);
   }
 
   /** the text a deck of slides (slides.ts): its preview numbers them */
   let deck = $state<{ deck: "headings" | "rules"; first: number } | null>(null);
+  /** the preview's tab was behind when the text changed: its preview is to make when it shows */
+  let stale = false;
+  /** What the preview shown was made of (the last whole run): the text sent (the file's) and where its blocks are in
+   *  it; and each block of it made on its own, as `quickPreview` asks them (`alone`). */
+  let whole: { text: string; blocks: { from: number; to: number }[]; alone: Map<number, string> } | null = null;
+  /** the block the preview's tab is to keep at the next text sent (`hold`) */
+  let holding: number | null = null;
+  /** The block being typed, when the text has as many blocks as `count`: its index and its text. */
+  function quickAt(view: EditorView, count: number) {
+    const blocks = shownBlocks(view);
+    if (!blocks || blocks.length !== count) return null;
+    const index = blockIndexAt(blocks, view.state.selection.main.head);
+    // its text as the file has it (what the preview is made of)
+    return index < 0 ? null : { index, text: current().slice(toFile(view.state, blocks[index].from), toFile(view.state, blocks[index].to)) };
+  }
+  let quickBusy = false;
+  let quickAgain = false;
+  /** what became of each letter's quick preview, counted (told by `measure`) */
+  const quickCounts: Record<string, number> = {};
+  const quickCount = (what: string) => (quickCounts[what] = (quickCounts[what] ?? 0) + 1);
+  /** The block being typed shown in the preview at once (previewQuick.ts), without waiting for the pause at which
+   *  the whole text is made again: one at a time, the latest letters last. Only while the text has the blocks the
+   *  preview shown was made of: a block added or removed waits for the whole run. */
+  async function quickPreview() {
+    if (!previewing && !previewTab) return;
+    if (quickBusy) return void (quickAgain = true);
+    quickBusy = true;
+    try {
+      do {
+        quickAgain = false;
+        const [view, of] = [editor?.view(), whole];
+        const at = view && of && timed("block typed in", () => quickAt(view, of.blocks.length));
+        if (!at || !of) {
+          quickCount(!of ? "no whole run yet" : "blocks added or removed");
+          break;
+        }
+        const before = of.blocks[at.index];
+        const texts = of.alone.has(at.index) ? [at.text] : [at.text, of.text.slice(before.from, before.to)];
+        const made = await invoke<(string | null)[]>("preview_blocks", { texts }).catch(() => []);
+        // another whole run shown meanwhile: asked again from it
+        if (whole !== of) {
+          quickAgain = true;
+          continue;
+        }
+        if (made[1]) of.alone.set(at.index, made[1]);
+        const alone = of.alone.get(at.index);
+        if (!made[0] || !alone) {
+          quickCount("pandoc gave nothing");
+          break;
+        }
+        const [a, n] = await Promise.all([withImages(alone), withImages(made[0])]);
+        const left = timed("preview quick", () => previewPane?.quick(at.index, a, n));
+        quickCount(left === "" ? "shown" : (left ?? "sent to the tab"));
+        // shown as typed: the whole run can wait for a longer pause
+        if (!left && waiting !== undefined && !quickAgain) later(true);
+        if (previewTab) void invoke("relay", { to: previewTab, event: "preview-quick", payload: { index: at.index, alone, now: made[0] } }).catch(() => {});
+      } while (quickAgain);
+    } finally {
+      quickBusy = false;
+    }
+  }
+
+  /** the runs asked, counted: the latest one's result is the one shown */
+  let refreshed = 0;
+  /** the preview's HTML as the app made it (its images named by their keys), for the preview's tab */
+  let madeHtml = "";
   /** One run at a time per window: a request while another runs supersedes it (the backend kills the old one). */
   async function refresh() {
-    if (!previewing && !previewTab) return;
+    // no run waits for a pause any more (`later`)
+    clearTimeout(waiting);
+    waiting = undefined;
+    if (!previewing && !previewTab && !rendering) return;
+    // the preview in a tab behind another (the text's own, usually): made when it is shown again, not at each pause
+    // of the typing for no one to see
+    if (!previewing && !rendering && previewTab && !(await invoke<boolean>("tab_in_front", { page: previewTab }).catch(() => true))) {
+      stale = true;
+      return;
+    }
+    stale = false;
+    const turn = ++refreshed;
+    // the editor's text as it was sent (its own suggestions held in it, which the file's text has not)
+    const sentView = editor?.view();
+    const sent = sentView?.state.doc.toString();
+    const text = current();
+    // its blocks, for the one being typed to be shown at each letter (`quickPreview`): where each is in the text
+    // sent, the file's (the editor's holds the user's own suggestions besides)
+    const sentBlocks = sentView ? (shownBlocks(sentView)?.map((b) => ({ from: toFile(sentView.state, b.from), to: toFile(sentView.state, b.to) })) ?? null) : null;
+    const sentDoc = sentView?.state.doc;
     try {
-      const made = await invoke<{ html: string; error: string | null }>("preview", { text: current() });
-      [html, said] = [made.html, made.error ?? ""];
+      const asked = performance.now();
+      const made = await waited("preview", invoke<{ html: string; error: string | null; ms: number }>("preview", { text }), (m) => `(pandoc ${m.ms} ms, ${m.html.length} chars)`);
+      wholeTook = performance.now() - asked;
+      // its images by their URLs (asked once each): the HTML as made is what the preview's tab is sent
+      const shown = await withImages(made.html);
+      // a later run has given its own meanwhile
+      if (turn !== refreshed) return;
+      // letters typed since this text was sent: the block they are in, shown as typed already, is kept
+      const view = editor?.view();
+      const typing = view && sentDoc && view.state.doc !== sentDoc ? quickAt(view, sentBlocks?.length ?? -1) : null;
+      holding = typing?.index ?? null;
+      previewPane?.hold(holding);
+      [html, madeHtml, said] = [shown, made.html, made.error ?? ""];
+      whole = sentBlocks ? { text, blocks: sentBlocks, alone: new Map() } : null;
+      if (typing) void quickPreview();
+      timed("live preview given", () => giveRendered(sent, shown));
       deck = markdown ? slideCount(current()) : null;
       void sendPreview();
     } catch (e) {
@@ -367,12 +480,51 @@
     }
   }
 
+  /** The HTML of a run of the preview, given to the editor block by block (paired by their words, `pairBlocks`: the
+   *  editor and pandoc may cut the text differently), when the text is still the one it was made of; a block not
+   *  paired shown as typed; the references and footnotes at the end drawn after the text. */
+  function giveRendered(sent: string | undefined, made: string) {
+    const view = editor?.view();
+    if (!rendering || !view || sent === undefined || view.state.doc.toString() !== sent) return;
+    const tree = ensureSyntaxTree(view.state, view.state.doc.length, 50);
+    if (!tree) return;
+    const { blocks, hidden } = previewParts(tree, view.state.doc);
+    const page = document.createElement("template");
+    page.innerHTML = made;
+    const elements = [...page.content.children];
+    let end = elements.length;
+    while (end > 0 && (elements[end - 1].id === "refs" || elements[end - 1].classList.contains("footnotes"))) end--;
+    const text = view.state.doc;
+    const pairs = pairBlocks(
+      blocks.map((b) => text.sliceString(b.from, b.to)),
+      elements.slice(0, end).map((e) => e.textContent ?? ""),
+    );
+    const given = blocks.flatMap((b, i) => {
+      const at = pairs[i];
+      return at === null ? [] : [{ from: b.from, to: b.to, html: elements[at].outerHTML }];
+    });
+    // what the preview does not show (a comment, the front matter): a word in its place, a click shows it as typed
+    for (const h of hidden) given.push({ from: h.from, to: h.to, html: `<p class="pw-hidden">${h.kind}</p>` });
+    given.sort((a, b) => a.from - b.from);
+    const tail = elements.slice(end).map((e) => e.outerHTML).join("");
+    // the cursor's line kept where it is on screen, whatever the blocks above it become; the first blocks after
+    // Live Preview is switched on, with the cursor out of sight: the top of the view
+    const place = keepEditorPlace(view, !firstGiven);
+    firstGiven = true;
+    view.dispatch({ effects: [setRendered.of({ blocks: given, tail }), ...(place ? [place] : [])] });
+  }
+
   /** The blocks of the text as its preview shows them (previewBlocks.ts): the preview's blocks are matched to the
    *  text's by their index among these, whichever way (`follow`, `scrollToBlock`, `followPreviewTab`). */
   function shownBlocks(view: EditorView) {
+    // worked out once for a text (asked at each frame of a scroll, and for each move of the cursor)
+    if (blocksOf?.doc === view.state.doc) return blocksOf.blocks;
     const tree = ensureSyntaxTree(view.state, view.state.doc.length, 50);
-    return tree ? previewBlocks(tree, view.state.doc) : null;
+    if (!tree) return null;
+    blocksOf = { doc: view.state.doc, blocks: previewBlocks(tree, view.state.doc) };
+    return blocksOf.blocks;
   }
+  let blocksOf: { doc: EditorView["state"]["doc"]; blocks: ReturnType<typeof previewBlocks> } | null = null;
   /** a block scrolled to (from the preview) starts this far below the top of the text's view */
   const TOP_MARGIN = 48;
   /** the preview follows the view, not the cursor: in a tab of its own always (Ctrl+Tab finds both at the same
@@ -387,8 +539,15 @@
     const head = byView() ? view.lineBlockAtHeight(view.scrollDOM.scrollTop + TOP_MARGIN + 1).from : state.selection.main.head;
     const blocks = shownBlocks(view);
     if (!blocks) return;
-    block = Math.max(blockIndexAt(blocks, head), 0);
+    const index = Math.max(blockIndexAt(blocks, head), 0);
+    // the text scrolled to the block the preview shows (`followPreviewTab`): the preview not sent back to the block's
+    // start, away from where it is being scrolled
+    if (byView() && index === previewAt) return;
+    previewAt = -1;
+    block = index;
   }
+  /** the block the preview was scrolled to, which the text was then scrolled to (`followPreviewTab`) */
+  let previewAt = -1;
 
   /** A click in the preview: the text scrolled to the block clicked (the `index`th block pandoc shows, as `follow`
    *  counts them), its start a little below the top; the cursor stays where it is. */
@@ -412,6 +571,7 @@
     if (!view) return;
     const n = shownBlocks(view)?.[index];
     if (!n) return;
+    previewAt = index;
     view.dispatch({ effects: EditorView.scrollIntoView(n.from, { y: "start", yMargin: TOP_MARGIN }) });
     shownHeading = currentHeading(headings, n.from);
     void sendOutline();
@@ -428,10 +588,20 @@
     if (previewTab) void sendOutline();
   });
 
+  /** The lines moved up or down with Ctrl+Shift+Up/Down, as Sublime Text has it (Alt+Up/Down too, CodeMirror's own):
+   *  Papers Write's, not the shared editor's */
+  const moveLines = keymap.of([
+    { key: "Ctrl-Shift-ArrowUp", run: moveLineUp },
+    { key: "Ctrl-Shift-ArrowDown", run: moveLineDown },
+  ]);
+
   /** The cursor's moves, told a moment later. */
   const cursor = EditorView.updateListener.of((u) => {
     // where the text is read, kept (the view moved, or the cursor)
-    if (u.selectionSet || u.viewportChanged || u.geometryChanged) keepPlace();
+    if (u.selectionSet || u.viewportChanged || u.geometryChanged) timed("place kept", keepPlace);
+    // the preview beside, scrolled with the text: matched again at the cursor's new line, at once
+    // (not at each letter typed: the preview is matched again as it is drawn with the new text, `onloaded`)
+    if (u.selectionSet && !u.docChanged && scrollsWith() && !previewLeads && !syncing) syncing = requestAnimationFrame(() => ((syncing = 0), previewFollows()));
     if (!(byView() ? u.docChanged : u.selectionSet || u.docChanged)) return;
     clearTimeout(following);
     following = setTimeout(follow, 150);
@@ -441,10 +611,118 @@
   const scrolled = EditorView.domEventObservers({
     scroll() {
       if (!byView()) return;
+      // beside the text: the preview moved with it, each frame
+      if (scrollsWith()) {
+        const top = editor?.view()?.scrollDOM.scrollTop ?? 0;
+        // the text's own scroll by the preview (`textFollows`): not sent back
+        if (Math.abs(top - textSetTo) <= 1) return;
+        textSetTo = -1;
+        if (!syncing) syncing = requestAnimationFrame(() => ((syncing = 0), previewFollows()));
+        return;
+      }
       clearTimeout(following);
       following = setTimeout(follow, 150);
     },
   });
+
+  /** The preview beside the text, following the view: the two scrolled together, place for place (`previewFollows`,
+   *  `textFollows`), not block by block. */
+  const scrollsWith = () => previewing && !previewTab && follows === "view" && markdown;
+  let syncing = 0;
+  /** the cursor put by a click in the preview: the preview not moved for it */
+  let previewLeads = false;
+  /** the text's scroll set by the preview's, not told back */
+  let textSetTo = -1;
+
+  /** The places of the text and of the preview that show the same thing, in px from the top of each (text, preview),
+   *  in order: the starts of the blocks (the `i`th of the text's, the `i`th of the preview's), the two tops and the
+   *  two ends; a pair out of order left out. */
+  function anchors(view: EditorView): { text: number[]; shown: number[] } | null {
+    const tops = previewPane?.tops();
+    const at = previewPane?.scrollState();
+    const blocks = shownBlocks(view);
+    if (!tops || !at || !blocks) return null;
+    const pad = textPad(view);
+    const text = [0];
+    const shown = [0];
+    for (let i = 0; i < Math.min(blocks.length, tops.length); i++) {
+      const t = view.lineBlockAt(blocks[i].from).top + pad;
+      if (t > text[text.length - 1] && tops[i] > shown[shown.length - 1]) {
+        text.push(t);
+        shown.push(tops[i]);
+      }
+    }
+    const end = view.scrollDOM.scrollHeight;
+    if (end > text[text.length - 1] && at.total > shown[shown.length - 1]) {
+      text.push(end);
+      shown.push(at.total);
+    }
+    return { text, shown };
+  }
+  /** what is above the text's first line in its scroller (px) */
+  const textPad = (view: EditorView) => view.documentTop - view.scrollDOM.getBoundingClientRect().top + view.scrollDOM.scrollTop;
+
+  /** `y` on the scale `from`, on the scale `to` (each in order): between the two places around it, as far between. */
+  function across(y: number, from: number[], to: number[]): number {
+    let i = 1;
+    while (i < from.length - 1 && from[i] < y) i++;
+    const [a, b] = [from[i - 1], from[i]];
+    const k = b > a ? Math.min(1, Math.max(0, (y - a) / (b - a))) : 0;
+    return to[i - 1] + k * (to[i] - to[i - 1]);
+  }
+
+  /** Where on the screen the two are matched, as a share of the height: the cursor's line where it shows; else the
+   *  edge the view is scrolled towards (the bottom going down, the top going up), the place matched moving there as
+   *  the view is scrolled, across the whole height in half a screen's scroll, so that it never jumps. `moved`: the
+   *  scroll since the last time, as a share of the height (down: more than 0). */
+  function matchedAt(view: EditorView, moved = 0): number {
+    const height = view.scrollDOM.clientHeight || 1;
+    const line = view.lineBlockAt(view.state.selection.main.head);
+    const y = (line.top + line.height / 2 + textPad(view) - view.scrollDOM.scrollTop) / height;
+    if (y >= 0 && y <= 1) return (matched = y);
+    if (moved) {
+      const step = Math.abs(moved) * 2;
+      matched = moved > 0 ? Math.min(1, matched + step) : Math.max(0, matched - step);
+    }
+    return (matched = Math.min(1, Math.max(0, matched)));
+  }
+  /** the place matched last (`matchedAt`), and the tops of the text and the preview then */
+  let matched = 0.5;
+  let textWas = 0;
+  let previewWas = 0;
+
+  /** The preview scrolled to the text's place. */
+  function previewFollows() {
+    const view = editor?.view();
+    const at = previewPane?.scrollState();
+    if (!view || !at || !scrollsWith()) return;
+    const map = anchors(view);
+    if (!map) return;
+    const top = view.scrollDOM.scrollTop;
+    const share = matchedAt(view, (top - textWas) / (view.scrollDOM.clientHeight || 1));
+    textWas = top;
+    const y = top + share * view.scrollDOM.clientHeight;
+    const to = across(y, map.text, map.shown) - share * at.height;
+    previewPane?.scrollToY(to);
+    previewWas = Math.max(0, Math.min(to, at.total - at.height));
+  }
+
+  /** The text scrolled to the preview's place (scrolled by hand, its top `top`), the cursor left where it is. */
+  function textFollows(top: number) {
+    const view = editor?.view();
+    const at = previewPane?.scrollState();
+    if (!view || !at) return;
+    const map = anchors(view);
+    if (!map) return;
+    const share = matchedAt(view, (top - previewWas) / (at.height || 1));
+    previewWas = top;
+    const y = across(top + share * at.height, map.shown, map.text) - share * view.scrollDOM.clientHeight;
+    const to = Math.round(Math.max(0, Math.min(y, view.scrollDOM.scrollHeight - view.scrollDOM.clientHeight)));
+    textWas = to;
+    if (Math.abs(to - view.scrollDOM.scrollTop) < 1) return;
+    textSetTo = to;
+    view.scrollDOM.scrollTop = to;
+  }
 
   /** The pane beside a file (the preview, the PDF, or none), kept per file for when it opens again (localStorage: the
    *  pages share it). */
@@ -629,7 +907,7 @@
   /** What pandoc made, and the cursor's block, sent to the preview's tab; forgotten when it is gone. */
   async function sendPreview() {
     if (!previewTab) return;
-    const there = await invoke<boolean>("relay", { to: previewTab, event: "preview-html", payload: { html, error: said, block, slides: deck } }).catch(() => false);
+    const there = await invoke<boolean>("relay", { to: previewTab, event: "preview-html", payload: { html: madeHtml, error: said, block, slides: deck, hold: holding } }).catch(() => false);
     // its tab closed: not shown, nor kept as shown
     if (!there) {
       previewTab = null;
@@ -648,7 +926,7 @@
   /** What the preview's tab tells: it wants what pandoc made, a click on a block, Go to Source, Show PDF. */
   function fromPreviewTab(e: { payload: { kind: string; index?: number; text?: string; word?: string; around?: { before: string[]; after: string[] } } }) {
     const what = e.payload;
-    if (what.kind === "want") void sendPreview().then(sendOutline);
+    if (what.kind === "want") void (stale ? refresh() : sendPreview()).then(sendOutline);
     // followed only while the text is behind its preview's tab: in front, the text is the one scrolled, and the
     // preview's tab, behind, follows it; its scrolls (some its own, made as it follows, from a page not shown) told
     // back moved the text up to an earlier block, again and again, as it was scrolled down
@@ -662,7 +940,10 @@
       setPanes(what.text as Panes);
       convertPanes();
     }
-    else if (what.kind === "shown") setActive(true);
+    else if (what.kind === "shown") {
+      setActive(true);
+      if (stale) void refresh();
+    }
     else if (what.kind === "block") scrollToBlock(what.index ?? 0, true);
     else if (what.kind === "chapter" && what.text) openChapter(what.text, true, what.index === 1);
     else if (what.kind === "link" && what.text) openLink(what.text);
@@ -779,8 +1060,38 @@
    *  preview): a web address in the browser; a file, from this text's folder, opened (at its line, `#L35`, or its
    *  page, `#page=12`), at the words of its title near there when it has one. */
   function openLink(target: string, title: string | null = null) {
+    // a place of this text (`[see](#sampling)`): its heading, the cursor put there
+    if (target.startsWith("#")) return goToAnchor(decodeURIComponent(target.slice(1)));
     if (!path && !isAddress(target)) return say("Save the document first: its links are from its folder");
     followLink(path ?? "", { target, title }, say);
+  }
+
+  /** The heading of the text whose identifier is `id`: its own (`{#id}`), else the one pandoc makes of its title
+   *  (lower case, the marks and punctuation but `_ - .` left out, spaces as hyphens, from its first letter). */
+  function goToAnchor(id: string) {
+    const view = editor?.view();
+    if (!view) return;
+    const auto = (title: string) =>
+      title
+        .replace(/[*_`~]|\[[^\]]*\]\([^)]*\)/g, (m) => (m.startsWith("[") ? m.slice(1, m.indexOf("]")) : ""))
+        .toLowerCase()
+        .replace(/[^\p{L}\p{N}_\-.\s]/gu, "")
+        .trim()
+        .replace(/\s+/g, "-")
+        .replace(/^[^\p{L}]+/u, "");
+    const { doc } = view.state;
+    for (let n = 1; n <= doc.lines; n++) {
+      const line = doc.line(n);
+      const m = /^#{1,6}\s+(.*?)\s*(?:\{([^}]*)\})?\s*#*\s*$/.exec(line.text);
+      if (!m) continue;
+      const own = m[2]?.match(/(?:^|\s)#([^\s}]+)/)?.[1];
+      if (own === id || (!own && auto(m[1]) === id)) {
+        view.dispatch({ selection: { anchor: line.from }, effects: EditorView.scrollIntoView(line.from, { y: "start", yMargin: TOP_MARGIN }) });
+        view.focus();
+        return;
+      }
+    }
+    say(`No heading #${id} in this text`);
   }
 
   /** The lines Add Note Here started in this text, when it is the notes, put at its end. */
@@ -814,9 +1125,10 @@
   /** Show in Preview: the preview shown (in place of the PDF), scrolled to the cursor's block, which flashes. */
   async function showInPreview() {
     if (!markdown) return;
+    const at = cursorWord();
     if (inTabs) {
       await openPreviewTab();
-      void invoke("relay", { to: previewTab, event: "preview-flash", payload: null }).catch(() => {});
+      void invoke("relay", { to: previewTab, event: "preview-flash", payload: at }).catch(() => {});
       return;
     }
     if (!previewing) {
@@ -825,7 +1137,23 @@
       await new Promise((r) => setTimeout(r, 600));
     }
     follow();
-    queueMicrotask(() => previewPane?.flash());
+    queueMicrotask(() => previewPane?.flash(at));
+  }
+
+  /** The word at the text's cursor, and the three words before and after it, for the preview to find it (`flash`). */
+  function cursorWord(): { word: string; before: string[]; after: string[] } | null {
+    const view = editor?.view();
+    if (!view) return null;
+    const { state } = view;
+    const head = state.selection.main.head;
+    const range = state.wordAt(head) ?? (head > 0 ? state.wordAt(head - 1) : null);
+    if (!range) return null;
+    const words = (t: string) => t.match(/[\p{L}\p{N}]+/gu) ?? [];
+    return {
+      word: state.sliceDoc(range.from, range.to),
+      before: words(state.sliceDoc(Math.max(0, range.from - 80), range.from)).slice(-3),
+      after: words(state.sliceDoc(range.to, range.to + 80)).slice(0, 3),
+    };
   }
 
   /** What Read Aloud reads in the text: the selection, else the paragraph of the cursor (between empty lines). */
@@ -872,9 +1200,41 @@
   }
 
   /** ⌃-click in the preview: the words of its block looked for in the text, the word clicked marked there. */
-  async function previewToSource(text: string, word: string, around: { before: string[]; after: string[] }) {
-    const place = await invoke<[number, number] | null>("place_in_text", { text: current(), query: text, word, around }).catch(() => null);
-    if (place) editor?.markFound(place[0], place[1]);
+  /** A heading of the preview clicked (`text`: its number and title, "3.4 Sampling"): the word clicked in the text's
+   *  heading of that title (`## Sampling {#sampling}`), the first such; null when no heading has it. The words of a
+   *  heading are often in other lines too, which the search by words would find first. */
+  function headingPlace(text: string, word: string): [number, number] | null {
+    const plain = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+    const title = plain(text).replace(/^(?:\d+ )+/, "");
+    if (!title) return null;
+    let at = 0;
+    for (const line of current().split("\n")) {
+      const m = /^#{1,6}[ \t]+/.exec(line);
+      if (m && plain(headingTitle(line)) === title) {
+        const i = word ? line.indexOf(word, m[0].length) : -1;
+        return i >= 0 ? [at + i, at + i + word.length] : [at + m[0].length, at + line.length];
+      }
+      at += line.length + 1;
+    }
+    return null;
+  }
+
+  async function previewToSource(text: string, word: string, around: { before: string[]; after: string[] }, share?: number) {
+    const place = headingPlace(text, word) ?? (await invoke<[number, number] | null>("place_in_text", { text: current(), query: text, word, around }).catch(() => null));
+    // a plain click in the preview beside (`share`: its height there): the word put at that height in the text, the
+    // preview left where it is (the pane clicked leads)
+    if (place && share != null) {
+      previewLeads = true;
+      editor?.markFound(place[0], place[1], "none");
+      previewLeads = false;
+      const view = editor?.view();
+      if (!view) return;
+      const line = view.lineBlockAt(view.state.selection.main.head);
+      const y = line.top + line.height / 2 + textPad(view) - share * view.scrollDOM.clientHeight;
+      const to = Math.round(Math.max(0, Math.min(y, view.scrollDOM.scrollHeight - view.scrollDOM.clientHeight)));
+      textSetTo = to;
+      view.scrollDOM.scrollTop = to;
+    } else if (place) editor?.markFound(place[0], place[1]);
     else say("Not found in the text");
   }
 
@@ -994,7 +1354,7 @@
       if (path && !/\.(md|markdown|qmd)$/i.test(path)) return await printText(current());
       const made = await invoke<{ html: string; error: string | null }>("preview", { text: current() });
       if (made.error && !made.html) throw made.error;
-      await printHtml(made.html);
+      await printHtml(await withImages(made.html));
     } catch (e) {
       if (String(e) !== "superseded") say(`Print: ${e}`);
     }
@@ -1136,14 +1496,20 @@
     }
   }
 
-  /** Add Comment…: the box beside the end of the selection. */
+  /** Add Comment…: the box beside the end of the selection (with none, the word at the cursor). */
   function comment() {
     const view = editor?.view();
     if (!view) return;
     const why = reviewer.cannotComment();
     if (why) return say(why);
+    // no selection: the word at the cursor (or the one just before it), selected, for the comment to be on
+    if (view.state.selection.main.empty) {
+      const head = view.state.selection.main.head;
+      const word = view.state.wordAt(head) ?? (head > 0 ? view.state.wordAt(head - 1) : null);
+      if (!word) return say("Put the cursor on a word, or select the text to comment on");
+      view.dispatch({ selection: { anchor: word.from, head: word.to } });
+    }
     const { from, to } = view.state.selection.main;
-    if (from === to) return say("Select the text to comment on");
     const at = view.coordsAtPos(to) ?? view.coordsAtPos(from);
     // the comment is on the file's text
     const file = editor?.fileSelection();
@@ -1251,6 +1617,14 @@
   let appearance = $state<Appearance>("system");
   /** the figures in the text rather than in tooltips (Settings ▸ Editor, View) */
   let inlineFigures = $state(false);
+  /** Live Preview of a Markdown text draws the preview's HTML in the editor (editor/rendered.ts), on with its figures */
+  const rendering = $derived(inlineFigures && markdown);
+  /** Live Preview's blocks were given to the editor since it was switched on */
+  let firstGiven = false;
+  $effect(() => {
+    firstGiven = false;
+    if (rendering) void refresh();
+  });
   let who = "";
   /** how often the colours were set: the text and the lists are drawn again with them */
   let coloured = $state(0);
@@ -1334,9 +1708,81 @@
     await invoke("close_tab", { label: getCurrentWebview().label });
   }
 
+  /** Started to be measured (`PW_MEASURE`): letters typed in the middle of the text, as fast as a fast typist, with
+   *  the side asked shown; the log tells each step that held the page (`held.ts`). */
+  async function measure() {
+    const side = await invoke<string | null>("measuring").catch(() => null);
+    if (!side) return;
+    const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    const note = (what: string) => invoke("page_held", { what: `measure: ${what}`, ms: 0 });
+    await sleep(6000);
+    const view = editor?.view();
+    if (!view || !markdown) return void note("no text to type in");
+    if (side === "preview" || side === "race") togglePreview();
+    hurried = side === "race";
+    if (side === "live") inlineFigures = true;
+    await note(`side ${side}: previewing ${previewing}, tab ${previewTab}, live ${rendering}, ${view.state.doc.length} chars`);
+    await sleep(8000);
+    // in a line of prose near the middle
+    let line = view.state.doc.lineAt(Math.floor(view.state.doc.length / 2));
+    while ((line.length < 400 || !/\[@\w/.test(line.text.slice(150)) || /^[#!|{]/.test(line.text)) && line.number < view.state.doc.lines) line = view.state.doc.line(line.number + 1);
+    let at = line.from + 100;
+    view.dispatch({ selection: { anchor: at }, scrollIntoView: true });
+    await sleep(2000);
+    await note("typing");
+    const text = "the quick brown fox jumps over the lazy dog and runs away from here again ";
+    const frameText = () => document.querySelector<HTMLIFrameElement>('iframe[title="Preview"]')?.contentDocument?.body.textContent ?? "";
+    const [took, shownIn]: number[][] = [[], []];
+    let typedSoFar = "";
+    let takenBack = 0;
+    for (const c of text) {
+      const from = performance.now();
+      view.dispatch({ changes: { from: at, insert: c }, selection: { anchor: at + 1 }, userEvent: "input.type" });
+      typedSoFar += c;
+      // the letter drawn: the frame after it
+      await new Promise((r) => requestAnimationFrame(() => r(null)));
+      took.push(performance.now() - from);
+      at++;
+      // a word typed fast, then a pause in which the preview is made again
+      const until = from + (c === " " ? 450 : 70);
+      // the letter in the preview: when its text has all the letters typed
+      let seen = -1;
+      while (performance.now() < until) {
+        const there = frameText().includes(typedSoFar.trimEnd());
+        if (seen < 0 && there) seen = performance.now() - from;
+        // shown, then not any more: taken back by a whole run of an earlier text
+        if (seen >= 0 && !there) takenBack++;
+        await sleep(4);
+      }
+      shownIn.push(seen);
+    }
+    took.sort((x, y) => x - y);
+    const late = shownIn.filter((x) => x < 0).length;
+    const seen = shownIn.filter((x) => x >= 0).sort((x, y) => x - y);
+    await note(`typed ${took.length} letters: to the next frame, median ${took[took.length >> 1].toFixed(0)} ms, 90% ${took[Math.floor(took.length * 0.9)].toFixed(0)} ms, worst ${took[took.length - 1].toFixed(0)} ms`);
+    await note(`in the preview: ${seen.length} letters before the next one, median ${seen.length ? seen[seen.length >> 1].toFixed(0) : "-"} ms, 90% ${seen.length ? seen[Math.floor(seen.length * 0.9)].toFixed(0) : "-"} ms; ${late} not before the next letter; taken back ${takenBack} times`);
+    await note(`quick preview: ${JSON.stringify(quickCounts)}; whole run ${wholeTook.toFixed(0)} ms`);
+    const typedBlock = [...(document.querySelector<HTMLIFrameElement>('iframe[title="Preview"]')?.contentDocument?.body.children ?? [])].find((e) => e.textContent?.includes(typedSoFar.trim()));
+    const cites = [...(typedBlock?.querySelectorAll(".citation") ?? [])];
+    await note(`the block typed in, before the whole run: <${typedBlock?.tagName}>, ${cites.length} citations, ${cites.filter((c) => c.textContent?.includes("@")).length} still as typed, ${typedBlock?.querySelectorAll("a[href^='#']").length} references`);
+    await sleep(4000);
+    // what shows: the letters typed and the images, in the preview's frame and in the editor's rendered blocks
+    const roots: ParentNode[] = [...view.dom.querySelectorAll("*")].flatMap((e) => (e.shadowRoot ? [e.shadowRoot] : []));
+    const body = document.querySelector<HTMLIFrameElement>('iframe[title="Preview"]')?.contentDocument?.body;
+    if (body) roots.push(body);
+    const images = roots.flatMap((r) => [...r.querySelectorAll("img")]);
+    const typedShown = roots.some((r) => r.textContent?.includes("the quick brown fox jumps over the lazy dog and runs away from here again"));
+    await note(`shown: ${roots.length} rendered parts, the typed sentence ${body ? (typedShown ? "in the preview" : "NOT in the preview") : "(no frame)"}, ${images.length} images, ${images.filter((i) => i.naturalWidth > 0).length} drawn, ${images.filter((i) => (i.getAttribute("src") ?? "").startsWith("pw-image:")).length} left unnamed`);
+    const colour = (c: string) => { const e = view.dom.querySelector(c); return e ? getComputedStyle(e).color : "none"; };
+    await note(`suggestions in the text: inserted ${colour(".cm-review-ins")}, deleted ${colour(".cm-review-del")}, note ${colour(".cm-critic-note")}; cursor ${getComputedStyle(view.dom.querySelector(".cm-cursor") ?? view.dom).borderLeftWidth}`);
+    await note("done");
+  }
+
   onMount(() => {
+    const unheld = watchHeld();
     const stop = watchSettings(apply);
     ready(ask(), textIn.promise, frame?.loaded() ?? Promise.resolve());
+    void measure();
     // the lines Add Note Here started before this text, the notes, was open
     void textIn.promise.then(() => setTimeout(takeNotesLines, 50));
     const unlisten = [
@@ -1405,6 +1851,7 @@
       listen("references-changed", () => version++),
     ];
     return () => {
+      unheld();
       stop();
       unlisten.forEach((u) => u.then((f) => f()));
     };
@@ -1488,6 +1935,7 @@
         onsync={syncHere}
         oncontext={editorMenu}
         figures={inlineFigures && (markdown || latex) ? figureImage : undefined}
+        pageSheet={PAGE}
         {symbols}
         {completion}
         {hover}
@@ -1495,7 +1943,7 @@
         spelling={spelling ? speller : undefined}
         onoutline={markdown || latex ? (h, i) => ([headings, here] = [h, i]) : undefined}
         autofocus
-        extensions={[cursor, scrolled]}
+        extensions={[cursor, scrolled, moveLines]}
         review={inText ? undefined : session.handlers}
         critic={inText ? { initials } : undefined}
         onmarks={(m) => (marks = m)}
@@ -1512,7 +1960,7 @@
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div class="split" onpointerdown={drag}></div>
     <div class="pane" style:width={width ? `${width * 100}%` : "45%"} onfocusin={() => setActive(true)}>
-      <Preview bind:this={previewPane} {html} error={said} {block} onscrolled={follows === "view" ? followPreviewTab : undefined} onsource={previewToSource} onblock={scrollToBlock} onpdf={path ? previewToPdf : undefined} previous={chapters.previous} next={chapters.next} onchapter={(file, atEnd) => openChapter(file, false, atEnd)} onlink={openLink} panes={{ mode: panesMode, onpanes: setPanes }} slides={deck} />
+      <Preview bind:this={previewPane} {html} error={said} {block} onscrolled={follows === "view" && !scrollsWith() ? followPreviewTab : undefined} free={scrollsWith()} onscrolledTo={scrollsWith() ? textFollows : undefined} onloaded={() => scrollsWith() && previewFollows()} onsource={previewToSource} onblock={scrollToBlock} onplace={(text, word, around, share) => void previewToSource(text, word, around, share)} onpdf={path ? previewToPdf : undefined} previous={chapters.previous} next={chapters.next} onchapter={(file, atEnd) => openChapter(file, false, atEnd)} onlink={openLink} panes={{ mode: panesMode, onpanes: setPanes }} slides={deck} />
       <button class="close-pane" onclick={() => togglePreview()} title="Hide Preview" aria-label="Hide Preview">×</button>
     </div>
   {:else if pdfBeside && path}

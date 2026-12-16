@@ -169,8 +169,10 @@ function filter(initials: () => string) {
 }
 
 const criticTheme = EditorView.baseTheme({
-  ".cm-critic-delim": { opacity: "0.4", fontSize: "0.85em" },
-  ".cm-critic-note": { opacity: "0.55", fontSize: "0.85em", fontStyle: "italic", color: "var(--review-color)" },
+  // at the text's size: a smaller line of the text would read as another kind of block
+  ".cm-critic-delim": { opacity: "0.4" },
+  // a note as the preview has it: muted, on the ground of code (not its author's colour)
+  ".cm-critic-note": { fontStyle: "italic", color: "var(--paper-muted, var(--muted))", background: "var(--paper-code, transparent)", borderRadius: "3px" },
 });
 
 /** The review in the text: the marks drawn, their tooltips, suggest mode writing marks with `initials` (empty: none)

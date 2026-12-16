@@ -55,12 +55,18 @@
   onMount(() => {
     const got = new Promise<void>((done) => {
       const unlisten = [
-        listen<{ html: string; error: string; block: number; slides?: Slides }>("preview-html", (e) => {
+        // the block being typed, as typed (the text's page: `quickPreview`)
+        listen<{ index: number; alone: string; now: string }>("preview-quick", (e) => {
+          const { index, alone, now } = e.payload;
+          void Promise.all([withImages(alone), withImages(now)]).then(([a, n]) => preview?.quick(index, a, n));
+        }),
+        listen<{ html: string; error: string; block: number; slides?: Slides; hold?: number | null }>("preview-html", (e) => {
           const turn = ++got_html;
           // its images by their URLs, asked once each by this page
           void withImages(e.payload.html).then((shown) => {
             if (turn !== got_html) return;
             ({ error, block } = e.payload);
+            preview?.hold(e.payload.hold ?? null);
             html = shown;
             slides = e.payload.slides ?? null;
             done();

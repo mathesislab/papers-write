@@ -13,6 +13,7 @@
   import { LogicalPosition } from "@tauri-apps/api/dpi";
   import { showPdfImages } from "$lib/pdfImage";
   import { timed } from "$lib/held";
+  import { quickBlockOr } from "$lib/previewQuick";
   import { sameEnds } from "$lib/previewBlocks";
   import { keys } from "papers-write/editor";
   // the page's colours and font, Live Preview's too
@@ -225,6 +226,8 @@
     if (!body || !ready || html === shown) return;
     const first = shown === null;
     shown = html;
+    const keep = held;
+    held = null;
     const page = body.ownerDocument.createElement("template");
     page.innerHTML = html;
     const next = [...page.content.children];
@@ -237,11 +240,29 @@
       ({ start: a, end: b } = sameEnds(old.map((e) => madeOf.get(e)), sources));
     }
     if (loose || first) {
-      for (const n of [...body.childNodes]) if (!(n instanceof Element && n.classList.contains("pw-chapter"))) n.remove();
+      for (const n of [...body.childNodes]) if (!(n.nodeType === 1 && (n as Element).classList.contains("pw-chapter"))) n.remove();
       const end = body.querySelector(":scope > .pw-chapter.next");
       next.forEach((e, i) => madeOf.set(e, sources[i]));
       body.insertBefore(page.content, end);
     } else {
+      // the block being typed, already shown as it is now (`quick`), while this text is an earlier one: kept, the
+      // others replaced each in its place
+      if (next.length === old.length && keep !== null && old[keep] && wasOf.has(old[keep])) {
+        let changed = false;
+        for (let i = a; i < old.length - b; i++) {
+          if (i === keep) {
+            wasOf.set(old[i], sources[i]);
+          } else if (madeOf.get(old[i]) !== sources[i]) {
+            madeOf.set(next[i], sources[i]);
+            old[i].replaceWith(next[i]);
+            changed = true;
+          }
+        }
+        if (!changed) return;
+        dress();
+        onloaded?.();
+        return;
+      }
       const before = b ? old[old.length - b] : body.querySelector(":scope > .pw-chapter.next");
       for (const e of old.slice(a, old.length - b)) e.remove();
       next.slice(a, next.length - b).forEach((e, i) => {
@@ -254,6 +275,41 @@
     dress();
     if (first) reveal();
     onloaded?.();
+  }
+  /** the block made by `quick`: the HTML the last whole run made of its place (what `madeOf` holds of the others) */
+  const wasOf = new WeakMap<Element, string>();
+  /** a block made by `quick` has this in `madeOf`: no whole run makes it, so the next one replaces it */
+  const QUICK = "\0quick";
+  /** the block to keep at the next `put` (`hold`) */
+  let held: number | null = null;
+  /** The next text put is of before the letters last typed: its block `index`, shown as typed since (`quick`), is
+   *  kept as it is rather than taken back to what it was. */
+  export function hold(index: number | null) {
+    held = index;
+  }
+  /** The HTML the last whole run made of the block `index` (the one `quick` works from); undefined when none. */
+  export function wholeOf(index: number): string | undefined {
+    const body = frame?.contentDocument?.body;
+    const el = body && ready ? blocks(body)[index] : undefined;
+    return el && (wasOf.get(el) ?? madeOf.get(el));
+  }
+  /** The block `index` shown as its text is typed now, before the next whole run (previewQuick.ts): `alone` is the
+   *  block's text as the last whole run had it, made on its own, and `now` its text as typed, made on its own.
+   *  Returns why it is left as it is (not prose, not the block these are of), or "" when shown. */
+  export function quick(index: number, alone: string, now: string): string {
+    const body = frame?.contentDocument?.body;
+    if (!body || !ready) return "no page yet";
+    const el = blocks(body)[index];
+    if (!el) return `no block ${index}`;
+    const was = wasOf.get(el) ?? madeOf.get(el);
+    if (!was || was === QUICK) return "a block no whole run made";
+    const made = quickBlockOr(body.ownerDocument, was, alone, now);
+    if (typeof made === "string") return made;
+    wasOf.set(made, was);
+    madeOf.set(made, QUICK);
+    if (el.dataset.slide) (made as HTMLElement).dataset.slide = el.dataset.slide;
+    el.replaceWith(made);
+    return "";
   }
   /** What the page adds to the text in the frame: its PDF figures drawn, its slides numbered, the links to the
    *  chapters around. */

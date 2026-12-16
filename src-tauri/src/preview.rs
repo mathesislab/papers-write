@@ -249,6 +249,43 @@ pub async fn preview(window: Webview, text: String) -> Result<Preview, String> {
     .map_err(|e| e.to_string())?
 }
 
+/// Blocks of the text rendered each on its own, for the preview to show the paragraph being typed at each letter
+/// (the whole text is made again at a pause: half a second for a paper with its bibliography, some 15 ms for a
+/// paragraph). No filter nor citeproc: what these make of a block (the citations, the numbers of the references)
+/// the page takes from the block of the last whole run (`previewQuick.ts`), which is why the block as it was then
+/// is asked too. The footnotes pandoc lists after a block are left out. None for a block that failed.
+#[papers_guard::command]
+pub async fn preview_blocks(window: Webview, texts: Vec<String>) -> Vec<Option<String>> {
+    let path = documents::path_of(window.app_handle(), window.label());
+    let (app, label) = (window.app_handle().clone(), window.label().to_string());
+    let n = texts.len();
+    tauri::async_runtime::spawn_blocking(move || {
+        let Ok(pandoc) = pandoc() else { return vec![None; texts.len()] };
+        let dir = path.as_deref().and_then(Path::parent).map(Path::to_path_buf).unwrap_or_else(home);
+        let root = crate::tabs::project_of_page(&app, &label).or_else(|| path.as_deref().and_then(write_core::project::find));
+        let changes = crate::settings::get().preview_changes;
+        std::thread::scope(|scope| {
+            let runs: Vec<_> = texts
+                .iter()
+                .map(|text| {
+                    let (pandoc, dir, root) = (&pandoc, &dir, root.as_deref());
+                    scope.spawn(move || {
+                        let text = write_core::review::critic::view::shown(text, changes);
+                        // a run of its own: nothing supersedes it
+                        let generation = AtomicU64::new(1);
+                        let html = run(pandoc, &text, dir, None, None, None, Turn { generation: &generation, mine: 1 }).ok()?;
+                        let html = html.find("<section id=\"footnotes\"").map_or(html.as_str(), |at| &html[..at]);
+                        Some(embed(html.trim_end(), dir, root))
+                    })
+                })
+                .collect();
+            runs.into_iter().map(|run| run.join().ok().flatten()).collect()
+        })
+    })
+    .await
+    .unwrap_or_else(|_| vec![None; n])
+}
+
 fn home() -> PathBuf {
     std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/"))
 }

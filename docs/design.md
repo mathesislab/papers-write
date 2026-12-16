@@ -296,6 +296,19 @@ and `library` are kept but not yet used by the build and the references.
   of the page that differ are replaced (the others keep their images and
   the frame its scroll). A preview in a tab behind another is made when it
   is shown, not at each pause of the typing.
+- The preview's images are named by a key in the HTML (the file's path, date
+  and size) and asked once by the page, which keeps them: the HTML made at
+  each pause is then the text's alone.
+- The paragraph being typed is shown in the preview at each letter: pandoc
+  is run on that block alone (a few milliseconds), and what the whole run
+  made of it (printed citations, the numbers of references and notes) is
+  kept where the text has not changed. The whole text is made again at a
+  pause of twice the time a whole run takes (at least 300 ms). Headings,
+  figures, tables, display equations, and a block just added or removed
+  wait for the whole run. A whole run of an earlier text that ends while
+  letters are typed does not take the block back.
+- A step that holds a page's thread over 40 ms is written in the app's log
+  with its name (`held.ts`), as freezes of the main thread are.
 - Build with Quarto: a `.qmd`, or the Markdown of a project whose `write.toml`
   says `engine = "quarto"`: `quarto render --to pdf` into the build folder,
   `keep-tex` (the `.tex` maps errors to Markdown lines, as texmark's) and

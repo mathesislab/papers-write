@@ -221,6 +221,7 @@ pub fn run() {
             documents::print_page,
             preview::preview,
             preview::preview_image,
+            preview::preview_blocks,
             watchdog::page_held,
             watchdog::measuring,
             hover::render_math,

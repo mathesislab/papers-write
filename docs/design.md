@@ -261,7 +261,10 @@ and `library` are kept but not yet used by the build and the references.
 - Outline of the sections; diagnostics for undefined labels and keys;
   spelling from the system. Grammar (Harper, a local Rust checker) later.
 - Live Preview (an option, once "Figures in the text"): the Markdown shown
-  rendered in the editor but where the cursor is; each figure under its line,
+  rendered in the editor but where the cursor is (there as typed, the marks
+  of emphasis, code, headings and links hidden but in the construct the
+  cursor touches); as the cursor goes from a block to another its line stays
+  where it is on screen, the blocks above changing height; each figure under its line,
   a PDF figure as its first page drawn by pdf.js (WebKitGTK draws no PDF in an
   `<img>`).
 - Read Aloud (when Settings names a command): the selection, the paragraph,
@@ -289,6 +292,10 @@ and `library` are kept but not yet used by the build and the references.
   aside and kept till a file changes.
   A 9,400-word paper with 60 display equations takes 0.22 s, fast enough to
   run a moment after the typing stops. It follows the cursor.
+- The preview's frame is loaded once; as the text changes, only the blocks
+  of the page that differ are replaced (the others keep their images and
+  the frame its scroll). A preview in a tab behind another is made when it
+  is shown, not at each pause of the typing.
 - Build with Quarto: a `.qmd`, or the Markdown of a project whose `write.toml`
   says `engine = "quarto"`: `quarto render --to pdf` into the build folder,
   `keep-tex` (the `.tex` maps errors to Markdown lines, as texmark's) and

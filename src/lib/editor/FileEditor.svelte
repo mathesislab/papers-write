@@ -31,6 +31,7 @@
   // the suggestions and comments are drawn over the text and typing in suggest mode makes the user's suggestions.
 
   import { indentLess, indentMore, redo as stepForward, undo as stepBack } from "@codemirror/commands";
+  import { timed } from "$lib/held";
   import { Compartment, Prec, type Extension } from "@codemirror/state";
   import { Decoration, EditorView, keymap } from "@codemirror/view";
   import { StateEffect, StateField } from "@codemirror/state";
@@ -38,7 +39,7 @@
   import { PREFS, historyOf, insertSymbol, makeEditor, replaceText, selectedWords, setPrefs, setRules, setSpelling, type EditorPrefs } from "./editor";
   import type { Completion, Diagnostics, HoverSources, Spelling } from "./types";
   import { recheck } from "./diagnostics";
-  import { clickPos, rendered } from "./rendered";
+  import { clickPos, keepPlace, rendered } from "./rendered";
   import { findBar, find as findIn, replaceEverywhere, type FindBar, type FindCommand, type ProjectQuery } from "./find";
   import { format as formatIn, type Format } from "./format";
   import { currentHeading, outline as outlineOf, type Heading } from "./outline";
@@ -259,13 +260,13 @@
    *  one reads, scrolls or types, without a click. */
   const shownAt = (view: EditorView) => view.lineBlockAtHeight(view.scrollDOM.scrollTop + 24).from;
   const selection = EditorView.updateListener.of((u) => {
-    if (u.selectionSet || u.docChanged) selected = selectedWords(u.state);
+    if (u.selectionSet || u.docChanged) selected = timed("selected words", () => selectedWords(u.state));
     findbar = findBar(u.state);
     if (onoutline && (u.docChanged || u.selectionSet || u.viewportChanged || u.geometryChanged)) {
       const before = here;
-      if (u.docChanged) headings = outlineOf(u.state);
-      here = currentHeading(headings, shownAt(u.view));
-      if (u.docChanged || here !== before) onoutline(headings, here);
+      if (u.docChanged) headings = timed("outline", () => outlineOf(u.state));
+      here = timed("heading shown", () => currentHeading(headings, shownAt(u.view)));
+      if (u.docChanged || here !== before) timed("outline told", () => onoutline(headings, here));
     }
   });
   /** Scrolled: the heading of what shows now, told (once a frame). */
@@ -330,7 +331,9 @@
     const now = figures;
     if (!editor || now === figured) return;
     figured = now;
-    editor.dispatch({ effects: figuresSlot.reconfigure(previewOf(now)) });
+    // the cursor's line (or the top of the view) kept where it is: the lines above change height
+    const place = keepPlace(editor);
+    editor.dispatch({ effects: [figuresSlot.reconfigure(previewOf(now)), ...(place ? [place] : [])] });
   });
 
   const reviewSlot = new Compartment();
@@ -340,7 +343,7 @@
   let critical = false;
   const criticOf = () => criticReview(() => critic?.initials ?? "");
   const marksTold = EditorView.updateListener.of((u) => {
-    if (critical && u.docChanged) onmarks?.(criticMarks(u.state));
+    if (critical && u.docChanged) timed("critic marks", () => onmarks?.(criticMarks(u.state)));
   });
   $effect(() => {
     const now = !!critic;

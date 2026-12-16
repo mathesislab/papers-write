@@ -155,3 +155,12 @@ export function pairBlocks(sources: string[], shown: string[]): (number | null)[
   }
   return pairs;
 }
+
+/** How many blocks two pages have the same at their start and at their end (each block as its HTML): the blocks
+ *  between are the ones to replace when the page `old` becomes `next`. */
+export function sameEnds(old: readonly (string | undefined)[], next: readonly string[]): { start: number; end: number } {
+  let [start, end] = [0, 0];
+  while (start < old.length && start < next.length && old[start] === next[start]) start++;
+  while (end < old.length - start && end < next.length - start && old[old.length - 1 - end] === next[next.length - 1 - end]) end++;
+  return { start, end };
+}

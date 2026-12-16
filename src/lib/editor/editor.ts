@@ -382,7 +382,8 @@ const columnDrag = ViewPlugin.fromClass(
      *  where they are not drawn. */
     measure() {
       const scroller = this.view.scrollDOM;
-      const em = parseFloat(getComputedStyle(this.view.contentDOM).fontSize) || 16;
+      // the editor's em, which `--column` is in (Live Preview's text is larger)
+      const em = parseFloat(getComputedStyle(this.view.dom).fontSize) || 16;
       const room = 24;
       const style = getComputedStyle(this.view.dom);
       // the line numbers' room (`--aside`, with them only), in em

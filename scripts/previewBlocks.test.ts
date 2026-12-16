@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { commonmarkLanguage } from "@codemirror/lang-markdown";
 import { Text } from "@codemirror/state";
 import { paperMarkdown } from "../src/lib/editor/lang/index.ts";
-import { blockIndexAt, pairBlocks, previewBlocks } from "../src/lib/previewBlocks.ts";
+import { blockIndexAt, pairBlocks, previewBlocks, sameEnds } from "../src/lib/previewBlocks.ts";
 
 const parser = commonmarkLanguage.parser.configure(paperMarkdown);
 
@@ -76,4 +76,16 @@ test("a click on a rendered word finds it in the source by the words around it",
   assert.equal(placeOf(src, "model", ["the"], ["runs"]), src.indexOf("model"));
   assert.equal(placeOf(src, "model", ["the"], ["fails", "here"], 2), src.lastIndexOf("model") + 2);
   assert.equal(placeOf(src, "absent", [], []), null);
+});
+
+test("the blocks two pages share at their start and end: those between are replaced", () => {
+  assert.deepEqual(sameEnds(["a", "b", "c", "d"], ["a", "b", "X", "d"]), { start: 2, end: 1 });
+  assert.deepEqual(sameEnds(["a", "b"], ["a", "b"]), { start: 2, end: 0 });
+  // a block added, a block taken out, the same block twice
+  assert.deepEqual(sameEnds(["a", "c"], ["a", "b", "c"]), { start: 1, end: 1 });
+  assert.deepEqual(sameEnds(["a", "b", "c"], ["a", "c"]), { start: 1, end: 1 });
+  assert.deepEqual(sameEnds(["a", "a"], ["a", "a", "a"]), { start: 2, end: 0 });
+  assert.deepEqual(sameEnds([], ["a"]), { start: 0, end: 0 });
+  // a block the page did not make (no HTML kept for it) is not the same as any
+  assert.deepEqual(sameEnds([undefined, "b"], ["a", "b"]), { start: 0, end: 1 });
 });

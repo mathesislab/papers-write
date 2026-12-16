@@ -12,6 +12,8 @@
   import { CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu } from "@tauri-apps/api/menu";
   import { LogicalPosition } from "@tauri-apps/api/dpi";
   import { showPdfImages } from "$lib/pdfImage";
+  import { timed } from "$lib/held";
+  import { sameEnds } from "$lib/previewBlocks";
   import { keys } from "papers-write/editor";
   // the page's colours and font, Live Preview's too
   import PAPER from "$lib/paper.css?raw";
@@ -203,7 +205,81 @@
   // No script of the document runs (its policy); the frame allows scripts only so that the page's own listeners on it
   // run (⌃-click and the menu to the source): WebKit runs no listener in a frame that has none.
   const POLICY = `<meta http-equiv="Content-Security-Policy" content="script-src 'none'; object-src 'none'">`;
-  const doc = $derived(`<!doctype html><html${theme ? ` data-theme="${theme}"` : ""}${editorSize ? ` style="--editor-size: ${editorSize}"` : ""}><meta charset="utf-8">${POLICY}<style>${SHEET}</style><body>${html}</body></html>`);
+  // The frame's page without the text: loaded once, and again only as its look changes (the theme, the size). The
+  // text is put in it (`put`), and as it changes only the blocks that differ are replaced: the others stay as drawn
+  // (their images decoded, their PDF figures drawn), and the frame where it is scrolled. Loading the whole page at
+  // each change of the text (every pause in the typing) held the window's one thread long enough to slow the typing.
+  const doc = $derived(`<!doctype html><html${theme ? ` data-theme="${theme}"` : ""}${editorSize ? ` style="--editor-size: ${editorSize}"` : ""}><meta charset="utf-8">${POLICY}<style>${SHEET}</style><body></body></html>`);
+  /** the frame's page is loaded (its listeners on), and the text it was loaded for put in it */
+  let ready = false;
+  /** the HTML each block of the frame was made of (pandoc's: the page changes some after, their slide's number,
+   *  their PDF figures) */
+  const madeOf = new WeakMap<Element, string>();
+  /** the text last put in the frame */
+  let shown: string | null = null;
+
+  /** The text put in the frame: all of it in a page just loaded; else the blocks that differ from those there (the
+   *  same ones at the start and at the end are kept). */
+  function put() {
+    const body = frame?.contentDocument?.body;
+    if (!body || !ready || html === shown) return;
+    const first = shown === null;
+    shown = html;
+    const page = body.ownerDocument.createElement("template");
+    page.innerHTML = html;
+    const next = [...page.content.children];
+    const sources = next.map((e) => e.outerHTML);
+    const old = blocks(body);
+    // text of its own among the blocks (not pandoc's): the whole put again
+    const loose = [...page.content.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent?.trim());
+    let [a, b] = [0, 0];
+    if (!loose && !first) {
+      ({ start: a, end: b } = sameEnds(old.map((e) => madeOf.get(e)), sources));
+    }
+    if (loose || first) {
+      for (const n of [...body.childNodes]) if (!(n instanceof Element && n.classList.contains("pw-chapter"))) n.remove();
+      const end = body.querySelector(":scope > .pw-chapter.next");
+      next.forEach((e, i) => madeOf.set(e, sources[i]));
+      body.insertBefore(page.content, end);
+    } else {
+      const before = b ? old[old.length - b] : body.querySelector(":scope > .pw-chapter.next");
+      for (const e of old.slice(a, old.length - b)) e.remove();
+      next.slice(a, next.length - b).forEach((e, i) => {
+        madeOf.set(e, sources[a + i]);
+        body.insertBefore(e, before);
+      });
+      // nothing differs (the same text again)
+      if (a + b >= old.length && a + b >= next.length) return;
+    }
+    dress();
+    if (first) reveal();
+    onloaded?.();
+  }
+  /** What the page adds to the text in the frame: its PDF figures drawn, its slides numbered, the links to the
+   *  chapters around. */
+  function dress() {
+    const body = frame?.contentDocument?.body;
+    if (!body) return;
+    void showPdfImages(body);
+    for (const el of blocks(body)) delete el.dataset.slide;
+    if (slides) numberSlides(body, slides);
+    if (slides?.deck === "rules") marpImages(body);
+    chapterLinks();
+  }
+  $effect(() => {
+    void html;
+    timed("preview put", put);
+  });
+  $effect(() => {
+    void slides;
+    if (ready) dress();
+  });
+  // the page loaded again (its look changed): the text put in it anew
+  $effect(() => {
+    void doc;
+    ready = false;
+    shown = null;
+  });
 
   /** where `reveal` last scrolled the frame (as far as it could go): a scroll that ends there is not told
    *  (`onscrolled`), or a text the preview follows would be scrolled back to the block at the top of the frame,
@@ -388,10 +464,6 @@
    *  to the source, the block in view. */
   function loaded() {
     const doc = frame?.contentDocument;
-    if (doc?.body) void showPdfImages(doc.body);
-    if (doc?.body && slides) numberSlides(doc.body, slides);
-    if (doc?.body && slides?.deck === "rules") marpImages(doc.body);
-    chapterLinks();
     // scrolled on past the end (or the start) with insistence: a bar fills, and when full the next chapter opens (the
     // previous, at its end); a pause empties it
     if (doc && frame?.contentWindow) {
@@ -569,8 +641,9 @@
         await popupReleased(await Menu.new({ items }), new LogicalPosition(box.left + e.clientX, box.top + e.clientY));
       });
     }
-    reveal();
-    onloaded?.();
+    ready = true;
+    shown = null;
+    put();
   }
 </script>
 

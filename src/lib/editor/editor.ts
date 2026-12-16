@@ -91,7 +91,7 @@ const theme = (mono: boolean) =>
     },
     ".cm-content": { lineHeight: mono ? "1.5" : "1.6", padding: "10px 0 40px", caretColor: "var(--accent)" },
     ".cm-line": { padding: "0 18px" },
-    ".cm-cursor": { borderLeftColor: "var(--accent)", borderLeftWidth: "1.5px" },
+    ".cm-cursor": { borderLeftColor: "var(--accent)", borderLeftWidth: "2px" },
     "&.cm-focused .cm-selectionBackground, .cm-selectionBackground": { background: "var(--selection)" },
     ".cm-placeholder": { color: "var(--muted)" },
     // every tooltip of the editor (hover, problems, completion) in the page's colours, light or dark: CodeMirror's

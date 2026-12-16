@@ -347,16 +347,20 @@ const clicks = EditorView.domEventHandlers({
 });
 
 const colourRules = Object.fromEntries(
-  // the author's colour, which `--review-color` is unless a view says otherwise (Live Preview: the preview's green and red)
+  // the author's colour, which `--review-color` is but for inserted and deleted text (the preview's green and red, below)
   COLOURS.map((c, i) => [`.cm-review-c${i + 1}`, { "--review-author": `var(--review-${i + 1}, ${c})`, "--review-color": "var(--review-author)" }]),
 );
 
 export const theme = EditorView.baseTheme({
   ...colourRules,
+  // inserted in green, deleted in red, as the preview and the PDF have them, with Live Preview on or off: the same
+  // suggestion reads the same in the source and beside it (the author's colour stays on comments, markers and tips)
+  ".cm-review-ins, .cm-review-acc": { "--review-color": "var(--paper-ins, var(--review-author))" },
   ".cm-review-del": {
+    "--review-color": "var(--paper-del, var(--review-author))",
     textDecoration: "line-through",
     textDecorationColor: "var(--review-color)",
-    color: "color-mix(in srgb, var(--review-color) 75%, currentColor)",
+    color: "var(--review-color)",
   },
   ".cm-review-ins": {
     color: "var(--review-color)",

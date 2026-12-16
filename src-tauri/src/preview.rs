@@ -241,7 +241,9 @@ pub async fn preview(window: Webview, text: String) -> Result<Preview, String> {
         let bibs = path.as_deref().map(|p| write_core::refs::main_bibliography(p, &text)).unwrap_or_default();
         // a chapter of a thesis or book: the labels of the other chapters from the whole document's table
         let labels = path.as_deref().and_then(write_core::refs::document_files).and_then(|files| label_table(&app, &label, files));
-        render(&text, &dir, saved, &bibs, labels.as_deref(), Turn { generation: &generation, mine })
+        // the project's folder, from which a path from the root (`/images/a.png`) is read when it is no file
+        let root = crate::tabs::project_of_page(&app, &label).or_else(|| path.as_deref().and_then(write_core::project::find));
+        render(&text, &dir, root.as_deref(), saved, &bibs, labels.as_deref(), Turn { generation: &generation, mine })
     })
     .await
     .map_err(|e| e.to_string())?
@@ -255,13 +257,14 @@ fn home() -> PathBuf {
 pub(crate) use write_core::exchange::{crossref_filter, pandoc};
 
 /// The text rendered in `dir`. An untitled document (`saved` false) has no citeproc unless it names a bibliography.
-pub fn render(text: &str, dir: &Path, saved: bool, bibs: &[PathBuf], labels: Option<&Path>, turn: Turn) -> Result<Preview, String> {
-    render_with(text, dir, saved, bibs, labels, turn, crossref_filter())
+pub fn render(text: &str, dir: &Path, root: Option<&Path>, saved: bool, bibs: &[PathBuf], labels: Option<&Path>, turn: Turn) -> Result<Preview, String> {
+    render_with(text, dir, root, saved, bibs, labels, turn, crossref_filter())
 }
 
 /// `render` with the Lua `filter`. What fails is dropped in turn, the filter first (an error that speaks of Lua or
 /// a filter), then the citations (a bibliography that is missing, or one that does not parse): the text still shows.
-fn render_with(text: &str, dir: &Path, saved: bool, bibs: &[PathBuf], labels: Option<&Path>, turn: Turn, filter: Option<&Path>) -> Result<Preview, String> {
+#[allow(clippy::too_many_arguments)]
+fn render_with(text: &str, dir: &Path, root: Option<&Path>, saved: bool, bibs: &[PathBuf], labels: Option<&Path>, turn: Turn, filter: Option<&Path>) -> Result<Preview, String> {
     let start = Instant::now();
     // the suggestions in the text itself marked, accepted or rejected, as the settings say
     let text = &write_core::review::critic::view::shown(text, crate::settings::get().preview_changes);
@@ -289,7 +292,7 @@ fn render_with(text: &str, dir: &Path, saved: bool, bibs: &[PathBuf], labels: Op
             }
         }
     };
-    Ok(Preview { html: embed(&html, dir), error, ms: start.elapsed().as_millis() as u64 })
+    Ok(Preview { html: embed(&html, dir, root), error, ms: start.elapsed().as_millis() as u64 })
 }
 
 /// One run of pandoc: its HTML, or what it said when it failed.
@@ -365,7 +368,7 @@ fn drain(mut pipe: impl Read + Send + 'static) -> std::thread::JoinHandle<String
 
 /// The local images of the fragment as data URIs. Pandoc writes a PDF figure as `<embed>`, which shows nothing in the
 /// frame: it is made an `<img>` (which WebKit draws a PDF in on macOS, and the page draws elsewhere).
-fn embed(html: &str, dir: &Path) -> String {
+fn embed(html: &str, dir: &Path, root: Option<&Path>) -> String {
     let mut out = String::with_capacity(html.len());
     let mut rest = html;
     while let Some(at) = [rest.find("<img "), rest.find("<embed ")].into_iter().flatten().min() {
@@ -377,14 +380,14 @@ fn embed(html: &str, dir: &Path) -> String {
             Some(attributes) => format!("<img alt=\"\" {attributes}"),
             None => tag.to_string(),
         };
-        out.push_str(&embed_tag(&tag, dir));
+        out.push_str(&embed_tag(&tag, dir, root));
         rest = after;
     }
     out.push_str(rest);
     out
 }
 
-fn embed_tag(tag: &str, dir: &Path) -> String {
+fn embed_tag(tag: &str, dir: &Path, root: Option<&Path>) -> String {
     let Some(from) = tag.find(" src=\"").map(|i| i + 6) else { return tag.into() };
     let Some(len) = tag[from..].find('"') else { return tag.into() };
     let src = &tag[from..from + len];
@@ -392,10 +395,21 @@ fn embed_tag(tag: &str, dir: &Path) -> String {
         return tag.into();
     }
     let name = percent_decode(&src.replace("&amp;", "&"));
-    let file = dir.join(name.split(['?', '#']).next().unwrap_or(""));
+    let file = image_file(name.split(['?', '#']).next().unwrap_or(""), dir, root);
     match data_uri(&file) {
         Some(uri) => format!("{}{uri}{}", &tag[..from], &tag[from + len..]),
         None => tag.into(),
+    }
+}
+
+/// The file of an image's path, from the document's folder `dir`. A path from the root (`/images/a.png`) is the
+/// computer's, else, when there is no such file, from the folder of the document's project (`root`), as a site
+/// writes its paths from its own root.
+fn image_file(name: &str, dir: &Path, root: Option<&Path>) -> PathBuf {
+    let file = dir.join(name);
+    match root {
+        Some(root) if name.starts_with('/') && !file.exists() => root.join(name.trim_start_matches('/')),
+        _ => file,
     }
 }
 
@@ -464,8 +478,20 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("preview-embed-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("f.pdf"), b"%PDF").unwrap();
-        let html = embed(r#"<figure><embed src="f.pdf" /><figcaption>x</figcaption></figure>"#, &dir);
+        let html = embed(r#"<figure><embed src="f.pdf" /><figcaption>x</figcaption></figure>"#, &dir, None);
         assert_eq!(html, r#"<figure><img alt="" src="data:application/pdf;base64,JVBERg==" /><figcaption>x</figcaption></figure>"#);
+    }
+
+    #[test]
+    fn images_from_the_project_root() {
+        let root = std::env::temp_dir().join(format!("pw-root-images-{}", std::process::id()));
+        let (dir, images) = (root.join("sources"), root.join("images"));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::create_dir_all(&images).unwrap();
+        std::fs::write(images.join("a.png"), b"Man").unwrap();
+        let html = embed(r#"<img src="/images/a.png" />"#, &dir, Some(&root));
+        std::fs::remove_dir_all(&root).ok();
+        assert!(html.contains(r#"src="data:image/png;base64,TWFu""#), "{html}");
     }
 
     #[test]
@@ -473,7 +499,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("pw-preview-img-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("a b.png"), b"Man").unwrap();
-        let html = embed(r#"<p><img src="a%20b.png" alt="x" /><img src="https://x/y.png" /><img src="none.png" /></p>"#, &dir);
+        let html = embed(r#"<p><img src="a%20b.png" alt="x" /><img src="https://x/y.png" /><img src="none.png" /></p>"#, &dir, None);
         assert!(html.contains(r#"src="data:image/png;base64,TWFu""#));
         assert!(html.contains("https://x/y.png") && html.contains("none.png"));
         std::fs::remove_dir_all(&dir).unwrap();
@@ -496,17 +522,17 @@ mod tests {
             text.push_str(&format!("Paragraph {i} of words repeated to make a long text, with a citation @schoof2007 and some math $x_{i}$.\n\n"));
         }
         let generation = AtomicU64::new(1);
-        let p = render(&text, &dir, true, &[], None, Turn { generation: &generation, mine: 1 }).unwrap();
+        let p = render(&text, &dir, None, true, &[], None, Turn { generation: &generation, mine: 1 }).unwrap();
         println!("preview of {} words: {} ms, error {:?}", text.split_whitespace().count(), p.ms, p.error);
         assert!(p.error.is_none(), "{:?}", p.error);
         assert!(p.html.contains("<math"), "MathML");
         assert!(p.html.contains("Schoof"), "citeproc");
         // a missing bibliography: the text still shows, the message too
         let missing = text.replace("refs.bib", "none.bib");
-        let p = render(&missing, &dir, true, &[], None, Turn { generation: &generation, mine: 1 }).unwrap();
+        let p = render(&missing, &dir, None, true, &[], None, Turn { generation: &generation, mine: 1 }).unwrap();
         assert!(p.error.is_some() && p.html.contains("<h1"));
         // superseded: a newer generation
-        assert_eq!(render(&text, &dir, true, &[], None, Turn { generation: &generation, mine: 0 }).unwrap_err(), SUPERSEDED);
+        assert_eq!(render(&text, &dir, None, true, &[], None, Turn { generation: &generation, mine: 0 }).unwrap_err(), SUPERSEDED);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -548,7 +574,7 @@ Unknown @fig:nope, and a range [@fig:loop; @fig:second].
         }
         let dir = scratch("xref");
         let generation = AtomicU64::new(1);
-        let p = render(SAMPLE, &dir, false, &[], None, Turn { generation: &generation, mine: 1 }).unwrap();
+        let p = render(SAMPLE, &dir, None, false, &[], None, Turn { generation: &generation, mine: 1 }).unwrap();
         println!("cross-reference sample: {} ms", p.ms);
         assert!(p.error.is_none(), "{:?}", p.error);
         let h = &p.html;
@@ -573,7 +599,7 @@ Unknown @fig:nope, and a range [@fig:loop; @fig:second].
         let generation = AtomicU64::new(1);
         // the settings' default: the marks drawn
         let text = "{++# Added++}\n\nKept {~~old *one*~>new **one**~~}{>>@MP<<} and {--gone\nover two lines--}.\n";
-        let p = render(text, &dir, false, &[], None, Turn { generation: &generation, mine: 1 }).unwrap();
+        let p = render(text, &dir, None, false, &[], None, Turn { generation: &generation, mine: 1 }).unwrap();
         assert!(p.error.is_none(), "{:?}", p.error);
         let h = &p.html;
         assert!(h.contains("<span class=\"critic-ins\">Added</span></h1>"), "{h}");
@@ -590,7 +616,7 @@ Unknown @fig:nope, and a range [@fig:loop; @fig:second].
         let dir = scratch("quarto");
         let generation = AtomicU64::new(1);
         let text = "# Intro {#sec-intro}\n\n$$\na = b\n$$ {#eq-a}\n\nSee @eq-a, @sec-intro and [@fig-x; @fig-y], @fig-nope.\n\n![X](x.png){#fig-x}\n\n![Y](y.png){#fig-y}\n";
-        let p = render(text, &dir, false, &[], None, Turn { generation: &generation, mine: 1 }).unwrap();
+        let p = render(text, &dir, None, false, &[], None, Turn { generation: &generation, mine: 1 }).unwrap();
         assert!(p.error.is_none(), "{:?}", p.error);
         let h = &p.html;
         assert!(h.contains("Equation\u{a0}<a href=\"#eq-a\">1</a>"), "{h}");
@@ -599,7 +625,7 @@ Unknown @fig:nope, and a range [@fig:loop; @fig:second].
         assert!(h.contains("Figure 1: X") && h.contains("<strong>??</strong>"), "{h}");
         // the front matter's prefix, as Quarto's
         let text = format!("---\ncrossref:\n  fig-prefix: Fig.\n---\n\n{text}");
-        let h = render(&text, &dir, false, &[], None, Turn { generation: &generation, mine: 1 }).unwrap().html;
+        let h = render(&text, &dir, None, false, &[], None, Turn { generation: &generation, mine: 1 }).unwrap().html;
         assert!(h.contains("Fig.\u{a0}<a href=\"#fig-x\">1</a> and"), "{h}");
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -612,7 +638,7 @@ Unknown @fig:nope, and a range [@fig:loop; @fig:second].
         let dir = scratch("words");
         let generation = AtomicU64::new(1);
         let text = format!("---\ncrossref: {{fig: Fig., figs: Figs., eq: Eq., sec: Sect., tbl: \"\"}}\n---\n\n{SAMPLE}\nThree: [@fig:loop; @fig:second; @fig:loop] and @eq:mass, [@eq:mass; @eq:friction].\n");
-        let p = render(&text, &dir, false, &[], None, Turn { generation: &generation, mine: 1 }).unwrap();
+        let p = render(&text, &dir, None, false, &[], None, Turn { generation: &generation, mine: 1 }).unwrap();
         assert!(p.error.is_none(), "{:?}", p.error);
         let h = &p.html;
         assert!(h.contains("Fig.\u{a0}<a href=\"#fig:loop\">1</a>"), "{h}");
@@ -634,7 +660,7 @@ Unknown @fig:nope, and a range [@fig:loop; @fig:second].
         let dir = scratch("env");
         let generation = AtomicU64::new(1);
         let text = "\\begin{align}\n a &= b \\label{eq:a} \\nonumber\\\\\n c &= d\n\\end{align}\n\n\\begin{gather*}\n x = 1\n\\end{gather*}\n\nSee \\ref{eq:a} and \\eqref{eq:a}, \\ref{nope}.\n";
-        let p = render(text, &dir, false, &[], None, Turn { generation: &generation, mine: 1 }).unwrap();
+        let p = render(text, &dir, None, false, &[], None, Turn { generation: &generation, mine: 1 }).unwrap();
         let h = &p.html;
         assert_eq!(h.matches("<math").count(), 2, "{h}");
         assert!(h.contains(r#"<span class="eqno">(1)</span>"#) && !h.contains(r#"eqno">(2)"#), "gather* is not numbered: {h}");
@@ -652,12 +678,12 @@ Unknown @fig:nope, and a range [@fig:loop; @fig:second].
         let bad = dir.join("bad.lua");
         std::fs::write(&bad, "this is not lua (").unwrap();
         let generation = AtomicU64::new(1);
-        let p = render_with("# Title\n\nSome $x^2$ text.\n", &dir, false, &[], None, Turn { generation: &generation, mine: 1 }, Some(&bad)).unwrap();
+        let p = render_with("# Title\n\nSome $x^2$ text.\n", &dir, None, false, &[], None, Turn { generation: &generation, mine: 1 }, Some(&bad)).unwrap();
         assert!(p.html.contains("<h1") && p.html.contains("<math"), "{}", p.html);
         assert!(p.error.is_some(), "the message is shown");
         // an error raised while running, outside the filter's own pcall
         std::fs::write(&bad, "function Pandoc(d) error('boom') end").unwrap();
-        let p = render_with("# Title\n", &dir, false, &[], None, Turn { generation: &generation, mine: 1 }, Some(&bad)).unwrap();
+        let p = render_with("# Title\n", &dir, None, false, &[], None, Turn { generation: &generation, mine: 1 }, Some(&bad)).unwrap();
         assert!(p.html.contains("<h1") && p.error.as_deref().is_some_and(|e| e.contains("boom")));
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -747,7 +773,7 @@ pub async fn prepare_preview(window: Webview, path: String) -> Result<(), String
         let labels = write_core::refs::document_files(&path).and_then(|files| label_table(&app, &label, files));
         // a run of its own: nothing supersedes it
         let generation = AtomicU64::new(1);
-        let made = render(&text, &dir, true, &bibs, labels.as_deref(), Turn { generation: &generation, mine: 1 })?;
+        let made = render(&text, &dir, None, true, &bibs, labels.as_deref(), Turn { generation: &generation, mine: 1 })?;
         let mut ready = READY.lock().unwrap();
         if ready.len() >= READY_MOST && !ready.contains_key(&path) {
             let first = ready.keys().next().cloned();

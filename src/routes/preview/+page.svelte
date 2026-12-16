@@ -12,12 +12,15 @@
   import Preview from "$lib/Preview.svelte";
   import "$lib/theme.css";
   import { printHtml } from "$lib/print";
+  import { withImages } from "$lib/previewImages";
 
   /** the page of the text this previews */
   const of = new URLSearchParams(location.search).get("of") ?? "";
 
   let path = $state<string | null | undefined>(undefined);
   let html = $state("");
+  /** the previews received, counted: the latest is the one shown */
+  let got_html = 0;
   let error = $state("");
   let block = $state(0);
   let preview = $state<Preview>();
@@ -53,9 +56,15 @@
     const got = new Promise<void>((done) => {
       const unlisten = [
         listen<{ html: string; error: string; block: number; slides?: Slides }>("preview-html", (e) => {
-          ({ html, error, block } = e.payload);
-          slides = e.payload.slides ?? null;
-          done();
+          const turn = ++got_html;
+          // its images by their URLs, asked once each by this page
+          void withImages(e.payload.html).then((shown) => {
+            if (turn !== got_html) return;
+            ({ error, block } = e.payload);
+            html = shown;
+            slides = e.payload.slides ?? null;
+            done();
+          });
         }),
         listen<number>("preview-block", (e) => (block = e.payload)),
         listen<{ headings: Heading[]; here: number }>("preview-outline", (e) => ({ headings, here } = e.payload)),

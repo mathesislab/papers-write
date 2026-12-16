@@ -10,18 +10,21 @@
 // a link in it is not followed from there.
 
 import {
+  Annotation,
+  EditorState,
   StateEffect,
   StateField,
-  type EditorState,
   type Extension,
   type Range,
 } from "@codemirror/state";
 import {
   Decoration,
   EditorView,
+  ViewPlugin,
   WidgetType,
   type DecorationSet,
 } from "@codemirror/view";
+import { marks } from "./marks.ts";
 
 /** A block of the text and its HTML. */
 export type RenderedBlock = { from: number; to: number; html: string };
@@ -45,7 +48,9 @@ function sheetOf(css: string): CSSStyleSheet {
   return sheet;
 }
 
-/** The elements of the blocks drawn, by their HTML, per editor: at most `CACHED`, the oldest dropped. */
+/** The elements of blocks drawn and taken out since (scrolled away), by their HTML, per editor: at most `CACHED`,
+ *  the oldest dropped. An element is in one place at a time: it is kept when its block is taken out (`destroy`),
+ *  and given to the next block of that HTML, which takes it from here. */
 const CACHED = 400;
 const caches = new WeakMap<EditorView, Map<string, HTMLElement>>();
 function cacheOf(view: EditorView): Map<string, HTMLElement> {
@@ -53,6 +58,8 @@ function cacheOf(view: EditorView): Map<string, HTMLElement> {
   if (!cache) caches.set(view, (cache = new Map()));
   return cache;
 }
+/** the cache an element goes back to */
+const homes = new WeakMap<HTMLElement, Map<string, HTMLElement>>();
 
 class BlockWidget extends WidgetType {
   readonly html: string;
@@ -71,11 +78,17 @@ class BlockWidget extends WidgetType {
     // a block drawn before and out of sight since (scrolled away): its element again, its images decoded already
     const cache = cacheOf(view);
     const kept = cache.get(this.key);
-    if (kept && !kept.isConnected) return kept;
-    const dom = this.make(view);
+    if (kept) cache.delete(this.key);
+    const dom = kept && !kept.isConnected ? kept : this.make(view);
+    homes.set(dom, cache);
+    return dom;
+  }
+  destroy(dom: HTMLElement) {
+    const cache = homes.get(dom);
+    if (!cache) return;
+    cache.delete(this.key);
     cache.set(this.key, dom);
     if (cache.size > CACHED) cache.delete(cache.keys().next().value as string);
-    return dom;
   }
   get key() {
     return (this.tail ? "tail:" : "") + this.html;
@@ -160,6 +173,130 @@ function decorations(state: EditorState, css: string): DecorationSet {
   return Decoration.set(ranges, true);
 }
 
+/** The effect that keeps the text where it is on screen through a change of what is drawn (Live Preview switched,
+ *  its blocks given): the cursor's line at its height while it shows; else, with `top`, the first line that starts
+ *  in view (without: null, CodeMirror keeps the top of the view itself). Null when nothing is drawn yet. To dispatch
+ *  with the change. */
+export function keepPlace(view: EditorView, top = true): StateEffect<unknown> | null {
+  const box = view.scrollDOM.getBoundingClientRect();
+  if (!box.height) return null;
+  const head = view.state.selection.main.head;
+  const at = view.coordsAtPos(head);
+  if (at && at.top >= box.top && at.bottom <= box.bottom)
+    return EditorView.scrollIntoView(head, { y: "start", yMargin: at.top - box.top });
+  if (!top) return null;
+  let block = view.lineBlockAtHeight(box.top - view.documentTop);
+  if (block.top + view.documentTop < box.top && block.to < view.state.doc.length) {
+    const next = view.lineBlockAt(block.to + 1);
+    if (next.top + view.documentTop < box.bottom) block = next;
+  }
+  return EditorView.scrollIntoView(block.from, { y: "start", yMargin: block.top + view.documentTop - box.top });
+}
+
+/** The blocks of `value` the selection of `state` is in (shown as typed), as their starts joined. */
+function typedBlocks(state: EditorState, value: Kept | null): string {
+  if (!value) return "";
+  const lines = selectedLines(state);
+  return value.blocks.filter((b) => lines.some((l) => l.from <= b.to && l.to >= b.from)).map((b) => b.from).join(",");
+}
+
+/** a move of the cursor whose place on screen is set already (a click on a rendered block) */
+const placed = Annotation.define<boolean>();
+
+/** The height of a line of the text (px), as the page lays it out. */
+const lineHeight = (view: EditorView) => parseFloat(getComputedStyle(view.contentDOM).lineHeight) || view.defaultLineHeight;
+
+/** The room between the top of a line and the top of the cursor in it (px): a place of the text is told as its
+ *  cursor's, shorter than its line. */
+function inset(view: EditorView): number {
+  const at = view.coordsAtPos(view.state.selection.main.head);
+  const height = at ? at.bottom - at.top : 0;
+  const line = lineHeight(view);
+  return height > 1 && height < line ? (line - height) / 2 : 0;
+}
+
+/** The effect that puts the line of `head` with its top at `y` (px from the top of the window), or with `foot` its
+ *  foot there; kept within what shows. The block the cursor comes into is measured only once it is drawn as typed,
+ *  after the scroll: the place is set again then (`settle`), the lines above the cursor in its block having their
+ *  heights. */
+function lineAt(view: EditorView, head: number, y: number, foot = false): StateEffect<unknown> {
+  const box = view.scrollDOM.getBoundingClientRect();
+  const room = Math.max(0, box.height - 2 * lineHeight(view));
+  const margin = Math.max(0, Math.min(room, foot ? box.bottom - y : y - box.top));
+  wanted.set(view, { head, y: foot ? box.bottom - margin : box.top + margin, foot });
+  return EditorView.scrollIntoView(head, { y: foot ? "end" : "start", yMargin: margin });
+}
+/** the place asked for last (`lineAt`), per editor, until it is settled */
+const wanted = new WeakMap<EditorView, { head: number; y: number; foot: boolean }>();
+
+/** The place asked for (`lineAt`) set again once the text is drawn and measured, when it is off by more than a px. */
+function settle(view: EditorView, turns = 2) {
+  const want = wanted.get(view);
+  if (!want) return;
+  requestAnimationFrame(() => {
+    if (wanted.get(view) !== want) return;
+    wanted.delete(view);
+    if (view.state.selection.main.head !== want.head) return;
+    const at = view.coordsAtPos(want.head);
+    if (!at) return;
+    const off = (want.foot ? at.bottom : at.top) - want.y;
+    if (Math.abs(off) < 1 || Math.abs(off) > view.scrollDOM.clientHeight) return;
+    view.scrollDOM.scrollTop += off;
+    if (turns > 1) {
+      wanted.set(view, want);
+      settle(view, turns - 1);
+    }
+  });
+}
+
+/** A move of the cursor that changes which blocks are shown as typed (out of one, into another: their heights
+ *  change): the cursor's line kept where its place was on screen before, rather than moved by the change of the
+ *  blocks above it. CodeMirror alone keeps the top of the view in place, and the line being read moves. */
+function steady(): Extension {
+  const holder: { view: EditorView | null } = { view: null };
+  return [
+    ViewPlugin.define((view) => {
+      holder.view = view;
+      return {
+        update() {
+          settle(view);
+        },
+        destroy() {
+          if (holder.view === view) holder.view = null;
+        },
+      };
+    }),
+    EditorState.transactionExtender.of((tr) => {
+      const view = holder.view;
+      if (!view || view.state !== tr.startState || !tr.selection || tr.docChanged || tr.annotation(placed)) return null;
+      const value = tr.startState.field(kept, false);
+      if (!value) return null;
+      // the same blocks as typed after as before: nothing changes height
+      const before = typedBlocks(tr.startState, value);
+      const head = tr.selection.main.head;
+      const lines = tr.selection.ranges.map((r) => ({ from: tr.startState.doc.lineAt(r.from).from, to: tr.startState.doc.lineAt(r.to).to }));
+      const after = value.blocks.filter((b) => lines.some((l) => l.from <= b.to && l.to >= b.from)).map((b) => b.from).join(",");
+      if (before === after) return null;
+      try {
+        const box = view.scrollDOM.getBoundingClientRect();
+        const at = view.coordsAtPos(head);
+        // out of what shows: as CodeMirror scrolls there
+        if (!at || !box.height || at.bottom < box.top || at.top > box.bottom) return null;
+        // into a rendered block: its place there is the block's box. Nearer its start, the cursor's line where the
+        // block's first line is; else (come up into it, at its end) the line's foot where the block's is
+        const block = value.blocks.find((b) => b.from <= head && head <= b.to);
+        if (!block || before.split(",").includes(String(block.from))) return { effects: lineAt(view, head, at.top) };
+        const gap = inset(view);
+        return head - block.from <= block.to - head
+          ? { effects: lineAt(view, head, at.top + gap) }
+          : { effects: lineAt(view, head, at.bottom - gap, true) };
+      } catch {
+        return null;
+      }
+    }),
+  ];
+}
+
 /** Where in `source` the word `word` is whose words around are most like `before` and `after` (lower case): the
  *  start of that word, plus `offset` within it; null when the word is not in `source`. */
 export function placeOf(source: string, word: string, before: string[], after: string[], offset = 0): number | null {
@@ -238,7 +375,14 @@ const clicks = EditorView.domEventHandlers({
     if (pos == null) return false;
     e.preventDefault();
     const anchor = e.shiftKey ? view.state.selection.main.anchor : pos;
-    view.dispatch({ selection: { anchor, head: pos }, userEvent: "select.pointer" });
+    // the word clicked stays under the pointer: its line put at the height of the click, whatever the blocks above
+    // become (the one the cursor leaves is rendered again, this one shown as typed)
+    view.dispatch({
+      selection: { anchor, head: pos },
+      effects: lineAt(view, pos, e.clientY - lineHeight(view) / 2 + inset(view)),
+      annotations: placed.of(true),
+      userEvent: "select.pointer",
+    });
     view.focus();
     return true;
   },
@@ -264,6 +408,9 @@ export function rendered(sheet: string): Extension {
   return [
     kept,
     clicks,
+    steady(),
+    // in the blocks shown as typed, the marks hidden
+    marks(),
     EditorView.decorations.compute([kept, "selection"], (state) =>
       decorations(state, css),
     ),
@@ -275,13 +422,15 @@ export function rendered(sheet: string): Extension {
       "&.cm-live-preview": {
         color: "var(--paper-fg, var(--fg))",
         background: "var(--paper-bg, transparent)",
-        fontSize: "var(--paper-size, var(--editor-size))",
         "--md-heading": "var(--paper-fg, var(--fg))",
         "--md-quote": "var(--paper-muted, var(--muted))",
         "--md-quote-style": "normal",
       },
       "&.cm-live-preview .cm-scroller": {
         fontFamily: "var(--paper-font, var(--editor-font))",
+        // the size on the text, not on the editor: the column's width (`--column`, in the editor's em) is then the
+        // same with Live Preview on and off, and the margins do not move
+        fontSize: "var(--paper-size, var(--editor-size))",
       },
       "&.cm-live-preview .cm-content": { lineHeight: "var(--paper-line, 1.6)" },
       "&.cm-live-preview .cm-line": { textAlign: "justify", hyphens: "auto" },

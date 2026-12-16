@@ -366,8 +366,11 @@ fn drain(mut pipe: impl Read + Send + 'static) -> std::thread::JoinHandle<String
     })
 }
 
-/// The local images of the fragment as data URIs. Pandoc writes a PDF figure as `<embed>`, which shows nothing in the
-/// frame: it is made an `<img>` (which WebKit draws a PDF in on macOS, and the page draws elsewhere).
+/// The local images of the fragment named by a key (`src="pw-image:<key>"`) that the page asks the image of once
+/// (`preview_image`) and keeps: the key is of the file's path, date and size, so a figure drawn again has another.
+/// The images are not written in the HTML, which is made again at each pause of the typing: a paper's figures are
+/// megabytes. Pandoc writes a PDF figure as `<embed>`, which shows nothing in the frame: it is made an `<img>`
+/// (the page draws its first page).
 fn embed(html: &str, dir: &Path, root: Option<&Path>) -> String {
     let mut out = String::with_capacity(html.len());
     let mut rest = html;
@@ -396,10 +399,43 @@ fn embed_tag(tag: &str, dir: &Path, root: Option<&Path>) -> String {
     }
     let name = percent_decode(&src.replace("&amp;", "&"));
     let file = image_file(name.split(['?', '#']).next().unwrap_or(""), dir, root);
-    match data_uri(&file) {
-        Some(uri) => format!("{}{uri}{}", &tag[..from], &tag[from + len..]),
+    match image_key(&file) {
+        Some(key) => format!("{}{IMAGE}{key}{}", &tag[..from], &tag[from + len..]),
         None => tag.into(),
     }
+}
+
+/// What the source of an image of the preview starts with, before its key.
+const IMAGE: &str = "pw-image:";
+/// The images the previews name, by key: only these are given to a page (`preview_image`).
+static IMAGES: std::sync::LazyLock<Mutex<HashMap<String, PathBuf>>> = std::sync::LazyLock::new(Default::default);
+/// The most kept: past it the map is emptied (a key asked again after that is of a preview made again).
+const IMAGES_MOST: usize = 2000;
+
+/// The key of an image file the preview can show (a known type, under 5 MB), kept with its file; None for another.
+fn image_key(file: &Path) -> Option<String> {
+    use std::hash::{Hash, Hasher};
+    mime_of(file)?;
+    let meta = std::fs::metadata(file).ok()?;
+    if !meta.is_file() || meta.len() > LARGEST {
+        return None;
+    }
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (file, meta.len(), meta.modified().ok()).hash(&mut h);
+    let key = format!("{:016x}", h.finish());
+    let mut images = IMAGES.lock().unwrap();
+    if images.len() >= IMAGES_MOST && !images.contains_key(&key) {
+        images.clear();
+    }
+    images.insert(key.clone(), file.to_path_buf());
+    Some(key)
+}
+
+/// The image a preview names by `key`, as a data URI; None when no preview named it or its file is gone.
+#[papers_guard::command]
+pub async fn preview_image(key: String) -> Option<String> {
+    let file = IMAGES.lock().unwrap().get(&key).cloned()?;
+    tauri::async_runtime::spawn_blocking(move || data_uri(&file)).await.ok().flatten()
 }
 
 /// The file of an image's path, from the document's folder `dir`. A path from the root (`/images/a.png`) is the
@@ -413,9 +449,8 @@ fn image_file(name: &str, dir: &Path, root: Option<&Path>) -> PathBuf {
     }
 }
 
-/// An image file as a data URI: a known type (a PDF too), under 5 MB; None for any other file or one that cannot be read.
-pub(crate) fn data_uri(file: &Path) -> Option<String> {
-    let mime = match file.extension().and_then(|e| e.to_str()).map(str::to_lowercase).as_deref() {
+fn mime_of(file: &Path) -> Option<&'static str> {
+    Some(match file.extension().and_then(|e| e.to_str()).map(str::to_lowercase).as_deref() {
         Some("png") => "image/png",
         Some("jpg" | "jpeg") => "image/jpeg",
         Some("gif") => "image/gif",
@@ -423,7 +458,12 @@ pub(crate) fn data_uri(file: &Path) -> Option<String> {
         Some("webp") => "image/webp",
         Some("pdf") => "application/pdf",
         _ => return None,
-    };
+    })
+}
+
+/// An image file as a data URI: a known type (a PDF too), under 5 MB; None for any other file or one that cannot be read.
+pub(crate) fn data_uri(file: &Path) -> Option<String> {
+    let mime = mime_of(file)?;
     if std::fs::metadata(file).ok()?.len() > LARGEST {
         return None;
     }
@@ -466,6 +506,16 @@ fn base64(bytes: &[u8]) -> String {
 mod tests {
     use super::*;
 
+    /// the key of the first image of `html`
+    fn key_in(html: &str) -> String {
+        let from = html.find(IMAGE).expect(html) + IMAGE.len();
+        html[from..from + 16].to_string()
+    }
+    /// what `preview_image` gives for a key
+    fn given(key: &str) -> Option<String> {
+        data_uri(&IMAGES.lock().unwrap().get(key).cloned()?)
+    }
+
     #[test]
     fn base64_pads() {
         assert_eq!(base64(b"M"), "TQ==");
@@ -479,7 +529,9 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("f.pdf"), b"%PDF").unwrap();
         let html = embed(r#"<figure><embed src="f.pdf" /><figcaption>x</figcaption></figure>"#, &dir, None);
-        assert_eq!(html, r#"<figure><img alt="" src="data:application/pdf;base64,JVBERg==" /><figcaption>x</figcaption></figure>"#);
+        let key = key_in(&html);
+        assert_eq!(html, format!(r#"<figure><img alt="" src="pw-image:{key}" /><figcaption>x</figcaption></figure>"#));
+        assert_eq!(given(&key).as_deref(), Some("data:application/pdf;base64,JVBERg=="));
     }
 
     #[test]
@@ -490,8 +542,9 @@ mod tests {
         std::fs::create_dir_all(&images).unwrap();
         std::fs::write(images.join("a.png"), b"Man").unwrap();
         let html = embed(r#"<img src="/images/a.png" />"#, &dir, Some(&root));
+        let uri = given(&key_in(&html));
         std::fs::remove_dir_all(&root).ok();
-        assert!(html.contains(r#"src="data:image/png;base64,TWFu""#), "{html}");
+        assert_eq!(uri.as_deref(), Some("data:image/png;base64,TWFu"), "{html}");
     }
 
     #[test]
@@ -500,8 +553,11 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("a b.png"), b"Man").unwrap();
         let html = embed(r#"<p><img src="a%20b.png" alt="x" /><img src="https://x/y.png" /><img src="none.png" /></p>"#, &dir, None);
-        assert!(html.contains(r#"src="data:image/png;base64,TWFu""#));
+        assert_eq!(given(&key_in(&html)).as_deref(), Some("data:image/png;base64,TWFu"));
         assert!(html.contains("https://x/y.png") && html.contains("none.png"));
+        // the file written again: another key, so the page asks for the new image
+        std::fs::write(dir.join("a b.png"), b"Many").unwrap();
+        assert_ne!(key_in(&embed(r#"<img src="a%20b.png" />"#, &dir, None)), key_in(&html));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

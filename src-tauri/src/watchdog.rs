@@ -125,3 +125,18 @@ fn which(name: &str) -> Result<std::path::PathBuf, ()> {
     let path = std::env::var_os("PATH").unwrap_or_default();
     std::env::split_paths(&path).map(|d| d.join(name)).find(|p| p.is_file()).ok_or(())
 }
+
+/// A page says its own thread was held (`held.ts`): a step of it that took long, or a gap in its timer. Written in the
+/// log with the page, for slow typing to be found there.
+#[papers_guard::command]
+pub fn page_held(window: tauri::Webview, what: String, ms: u64) {
+    let what: String = what.chars().take(300).collect();
+    eprintln!("[papers-write {}] page {}: {ms} ms {what}", papers_tabs::stamp(), window.label());
+}
+
+/// Started to be measured (`PW_MEASURE` set): the page types by itself with the preview shown, and the log tells what
+/// held it (`held.ts`). What it is set to is which side to show: `preview`, `live` (Live Preview) or `none`.
+#[papers_guard::command]
+pub fn measuring() -> Option<String> {
+    std::env::var("PW_MEASURE").ok()
+}

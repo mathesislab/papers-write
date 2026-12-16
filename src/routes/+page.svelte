@@ -88,6 +88,7 @@
     mac,
     type Mark,
     setRendered,
+    keepPlace as keepEditorPlace,
   } from "papers-write/editor";
   import Build from "$lib/Build.svelte";
   import Exchange from "$lib/Exchange.svelte";
@@ -101,6 +102,8 @@
   import { phrasesAt, plainOf } from "$lib/pdfSearch";
   import type { Spot } from "$lib/pdf";
   import { figureImage } from "$lib/pdfImage";
+  import { withImages } from "$lib/previewImages";
+  import { timed, waited, watchHeld } from "$lib/held";
   import type { GitState } from "$lib/git";
   import { listen } from "$lib/events";
   import { applyEditor, watchSettings, type Appearance, type Settings } from "$lib/settings";
@@ -357,15 +360,33 @@
 
   /** the text a deck of slides (slides.ts): its preview numbers them */
   let deck = $state<{ deck: "headings" | "rules"; first: number } | null>(null);
+  /** the preview's tab was behind when the text changed: its preview is to make when it shows */
+  let stale = false;
+  /** the runs asked, counted: the latest one's result is the one shown */
+  let refreshed = 0;
+  /** the preview's HTML as the app made it (its images named by their keys), for the preview's tab */
+  let madeHtml = "";
   /** One run at a time per window: a request while another runs supersedes it (the backend kills the old one). */
   async function refresh() {
     if (!previewing && !previewTab && !rendering) return;
+    // the preview in a tab behind another (the text's own, usually): made when it is shown again, not at each pause
+    // of the typing for no one to see
+    if (!previewing && !rendering && previewTab && !(await invoke<boolean>("tab_in_front", { page: previewTab }).catch(() => true))) {
+      stale = true;
+      return;
+    }
+    stale = false;
+    const turn = ++refreshed;
     // the editor's text as it was sent (its own suggestions held in it, which the file's text has not)
     const sent = editor?.view()?.state.doc.toString();
     try {
-      const made = await invoke<{ html: string; error: string | null }>("preview", { text: current() });
-      [html, said] = [made.html, made.error ?? ""];
-      giveRendered(sent, made.html);
+      const made = await waited("preview", invoke<{ html: string; error: string | null; ms: number }>("preview", { text: current() }), (m) => `(pandoc ${m.ms} ms, ${m.html.length} chars)`);
+      // its images by their URLs (asked once each): the HTML as made is what the preview's tab is sent
+      const shown = await withImages(made.html);
+      // a later run has given its own meanwhile
+      if (turn !== refreshed) return;
+      [html, madeHtml, said] = [shown, made.html, made.error ?? ""];
+      timed("live preview given", () => giveRendered(sent, shown));
       deck = markdown ? slideCount(current()) : null;
       void sendPreview();
     } catch (e) {
@@ -400,15 +421,24 @@
     for (const h of hidden) given.push({ from: h.from, to: h.to, html: `<p class="pw-hidden">${h.kind}</p>` });
     given.sort((a, b) => a.from - b.from);
     const tail = elements.slice(end).map((e) => e.outerHTML).join("");
-    view.dispatch({ effects: setRendered.of({ blocks: given, tail }) });
+    // the cursor's line kept where it is on screen, whatever the blocks above it become; the first blocks after
+    // Live Preview is switched on, with the cursor out of sight: the top of the view
+    const place = keepEditorPlace(view, !firstGiven);
+    firstGiven = true;
+    view.dispatch({ effects: [setRendered.of({ blocks: given, tail }), ...(place ? [place] : [])] });
   }
 
   /** The blocks of the text as its preview shows them (previewBlocks.ts): the preview's blocks are matched to the
    *  text's by their index among these, whichever way (`follow`, `scrollToBlock`, `followPreviewTab`). */
   function shownBlocks(view: EditorView) {
+    // worked out once for a text (asked at each frame of a scroll, and for each move of the cursor)
+    if (blocksOf?.doc === view.state.doc) return blocksOf.blocks;
     const tree = ensureSyntaxTree(view.state, view.state.doc.length, 50);
-    return tree ? previewBlocks(tree, view.state.doc) : null;
+    if (!tree) return null;
+    blocksOf = { doc: view.state.doc, blocks: previewBlocks(tree, view.state.doc) };
+    return blocksOf.blocks;
   }
+  let blocksOf: { doc: EditorView["state"]["doc"]; blocks: ReturnType<typeof previewBlocks> } | null = null;
   /** a block scrolled to (from the preview) starts this far below the top of the text's view */
   const TOP_MARGIN = 48;
   /** the preview follows the view, not the cursor: in a tab of its own always (Ctrl+Tab finds both at the same
@@ -482,9 +512,10 @@
   /** The cursor's moves, told a moment later. */
   const cursor = EditorView.updateListener.of((u) => {
     // where the text is read, kept (the view moved, or the cursor)
-    if (u.selectionSet || u.viewportChanged || u.geometryChanged) keepPlace();
+    if (u.selectionSet || u.viewportChanged || u.geometryChanged) timed("place kept", keepPlace);
     // the preview beside, scrolled with the text: matched again at the cursor's new line, at once
-    if (u.selectionSet && scrollsWith() && !previewLeads && !syncing) syncing = requestAnimationFrame(() => ((syncing = 0), previewFollows()));
+    // (not at each letter typed: the preview is matched again as it is drawn with the new text, `onloaded`)
+    if (u.selectionSet && !u.docChanged && scrollsWith() && !previewLeads && !syncing) syncing = requestAnimationFrame(() => ((syncing = 0), previewFollows()));
     if (!(byView() ? u.docChanged : u.selectionSet || u.docChanged)) return;
     clearTimeout(following);
     following = setTimeout(follow, 150);
@@ -790,7 +821,7 @@
   /** What pandoc made, and the cursor's block, sent to the preview's tab; forgotten when it is gone. */
   async function sendPreview() {
     if (!previewTab) return;
-    const there = await invoke<boolean>("relay", { to: previewTab, event: "preview-html", payload: { html, error: said, block, slides: deck } }).catch(() => false);
+    const there = await invoke<boolean>("relay", { to: previewTab, event: "preview-html", payload: { html: madeHtml, error: said, block, slides: deck } }).catch(() => false);
     // its tab closed: not shown, nor kept as shown
     if (!there) {
       previewTab = null;
@@ -809,7 +840,7 @@
   /** What the preview's tab tells: it wants what pandoc made, a click on a block, Go to Source, Show PDF. */
   function fromPreviewTab(e: { payload: { kind: string; index?: number; text?: string; word?: string; around?: { before: string[]; after: string[] } } }) {
     const what = e.payload;
-    if (what.kind === "want") void sendPreview().then(sendOutline);
+    if (what.kind === "want") void (stale ? refresh() : sendPreview()).then(sendOutline);
     // followed only while the text is behind its preview's tab: in front, the text is the one scrolled, and the
     // preview's tab, behind, follows it; its scrolls (some its own, made as it follows, from a page not shown) told
     // back moved the text up to an earlier block, again and again, as it was scrolled down
@@ -823,7 +854,10 @@
       setPanes(what.text as Panes);
       convertPanes();
     }
-    else if (what.kind === "shown") setActive(true);
+    else if (what.kind === "shown") {
+      setActive(true);
+      if (stale) void refresh();
+    }
     else if (what.kind === "block") scrollToBlock(what.index ?? 0, true);
     else if (what.kind === "chapter" && what.text) openChapter(what.text, true, what.index === 1);
     else if (what.kind === "link" && what.text) openLink(what.text);
@@ -1234,7 +1268,7 @@
       if (path && !/\.(md|markdown|qmd)$/i.test(path)) return await printText(current());
       const made = await invoke<{ html: string; error: string | null }>("preview", { text: current() });
       if (made.error && !made.html) throw made.error;
-      await printHtml(made.html);
+      await printHtml(await withImages(made.html));
     } catch (e) {
       if (String(e) !== "superseded") say(`Print: ${e}`);
     }
@@ -1499,7 +1533,10 @@
   let inlineFigures = $state(false);
   /** Live Preview of a Markdown text draws the preview's HTML in the editor (editor/rendered.ts), on with its figures */
   const rendering = $derived(inlineFigures && markdown);
+  /** Live Preview's blocks were given to the editor since it was switched on */
+  let firstGiven = false;
   $effect(() => {
+    firstGiven = false;
     if (rendering) void refresh();
   });
   let who = "";
@@ -1585,9 +1622,57 @@
     await invoke("close_tab", { label: getCurrentWebview().label });
   }
 
+  /** Started to be measured (`PW_MEASURE`): letters typed in the middle of the text, as fast as a fast typist, with
+   *  the side asked shown; the log tells each step that held the page (`held.ts`). */
+  async function measure() {
+    const side = await invoke<string | null>("measuring").catch(() => null);
+    if (!side) return;
+    const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    const note = (what: string) => invoke("page_held", { what: `measure: ${what}`, ms: 0 });
+    await sleep(6000);
+    const view = editor?.view();
+    if (!view || !markdown) return void note("no text to type in");
+    if (side === "preview") togglePreview();
+    if (side === "live") inlineFigures = true;
+    await note(`side ${side}: previewing ${previewing}, tab ${previewTab}, live ${rendering}, ${view.state.doc.length} chars`);
+    await sleep(8000);
+    // in a line of prose near the middle
+    let line = view.state.doc.lineAt(Math.floor(view.state.doc.length / 2));
+    while (line.length < 200 && line.number < view.state.doc.lines) line = view.state.doc.line(line.number + 1);
+    let at = line.from + 100;
+    view.dispatch({ selection: { anchor: at }, scrollIntoView: true });
+    await sleep(2000);
+    await note("typing");
+    const text = "the quick brown fox jumps over the lazy dog and runs away from here again ";
+    const took: number[] = [];
+    for (const c of text) {
+      const from = performance.now();
+      view.dispatch({ changes: { from: at, insert: c }, selection: { anchor: at + 1 }, userEvent: "input.type" });
+      // the letter drawn: the frame after it
+      await new Promise((r) => requestAnimationFrame(() => r(null)));
+      took.push(performance.now() - from);
+      at++;
+      // a word typed fast, then a pause in which the preview is made again
+      await sleep(c === " " ? 450 : 70);
+    }
+    took.sort((a, b) => a - b);
+    await note(`typed ${took.length} letters: to the next frame, median ${took[took.length >> 1].toFixed(0)} ms, 90% ${took[Math.floor(took.length * 0.9)].toFixed(0)} ms, worst ${took[took.length - 1].toFixed(0)} ms`);
+    await sleep(4000);
+    // what shows: the letters typed and the images, in the preview's frame and in the editor's rendered blocks
+    const roots: ParentNode[] = [...view.dom.querySelectorAll("*")].flatMap((e) => (e.shadowRoot ? [e.shadowRoot] : []));
+    const body = document.querySelector<HTMLIFrameElement>('iframe[title="Preview"]')?.contentDocument?.body;
+    if (body) roots.push(body);
+    const images = roots.flatMap((r) => [...r.querySelectorAll("img")]);
+    const typedShown = roots.some((r) => r.textContent?.includes("the quick brown fox jumps over the lazy dog and runs away from here again"));
+    await note(`shown: ${roots.length} rendered parts, the typed sentence ${body ? (typedShown ? "in the preview" : "NOT in the preview") : "(no frame)"}, ${images.length} images, ${images.filter((i) => i.naturalWidth > 0).length} drawn, ${images.filter((i) => (i.getAttribute("src") ?? "").startsWith("pw-image:")).length} left unnamed`);
+    await note("done");
+  }
+
   onMount(() => {
+    const unheld = watchHeld();
     const stop = watchSettings(apply);
     ready(ask(), textIn.promise, frame?.loaded() ?? Promise.resolve());
+    void measure();
     // the lines Add Note Here started before this text, the notes, was open
     void textIn.promise.then(() => setTimeout(takeNotesLines, 50));
     const unlisten = [
@@ -1656,6 +1741,7 @@
       listen("references-changed", () => version++),
     ];
     return () => {
+      unheld();
       stop();
       unlisten.forEach((u) => u.then((f) => f()));
     };

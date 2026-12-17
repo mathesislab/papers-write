@@ -335,11 +335,34 @@ const INDENTS: Record<Indent, string> = { two: "  ", four: "    ", tab: "\t" };
  *  that shows the width of the text; with the line numbers, the left one beyond them. No lines in a window too
  *  narrow for that room: they lie outside it. */
 const ROOM = "24px";
-const MARGIN = `calc((100cqw - ${COLUMN}) / 2)`;
+const WIDTH = "var(--editor-width, 100vw)";
+const MARGIN = `calc((${WIDTH} - ${COLUMN}) / 2)`;
 const LEFT = `calc(${MARGIN} - var(--aside, 0px) - ${ROOM})`;
 const RIGHT = `calc(100% - ${MARGIN} + ${ROOM})`;
+/** The editor's width, for the margins of the column (`--editor-width`, in px), kept as it changes. Not the
+ *  stylesheet's own `100cqw` of the editor as a container: with lengths in container units, WebKitGTK (2.52) lays the
+ *  lines out again while the editor redraws them, and the view is thrown back (to the first line drawn) when it is
+ *  scrolled near the end of a text of long paragraphs in a narrow editor (the notes beside a text or a PDF). */
+const widthKept = ViewPlugin.fromClass(
+  class {
+    observer: ResizeObserver;
+    constructor(readonly view: EditorView) {
+      this.observer = new ResizeObserver(() => this.set());
+      this.observer.observe(view.dom);
+      this.set();
+    }
+    set() {
+      const width = `${this.view.dom.clientWidth}px`;
+      if (this.view.dom.style.getPropertyValue("--editor-width") === width) return;
+      this.view.dom.style.setProperty("--editor-width", width);
+      this.view.requestMeasure();
+    }
+    destroy() {
+      this.observer.disconnect();
+    }
+  },
+);
 const readable = EditorView.theme({
-  "&": { containerType: "inline-size" },
   ".cm-scroller": {
     backgroundImage: [
       `linear-gradient(to right, transparent ${LEFT}, var(--rule) ${LEFT}, var(--rule) calc(${LEFT} + 1px), transparent calc(${LEFT} + 1px))`,
@@ -348,13 +371,13 @@ const readable = EditorView.theme({
     "--rule": "var(--editor-margin, var(--border, rgba(0, 0, 0, 0.14)))",
   },
   // more specific than the theme's padding of the lines, which it overrides
-  ".cm-content .cm-line": { paddingInline: `max(18px, calc((100cqw - ${COLUMN}) / 2))` },
+  ".cm-content .cm-line": { paddingInline: `max(18px, calc((${WIDTH} - ${COLUMN}) / 2))` },
   // the same room, for what stands at the column's right edge (Live Preview's slide numbers)
-  ".cm-content": { "--line-room": `max(18px, calc((100cqw - ${COLUMN}) / 2))` },
-  ".cm-gutters": { paddingLeft: `max(0px, calc((100cqw - ${COLUMN}) / 2 - ${GUTTER}))` },
+  ".cm-content": { "--line-room": `max(18px, calc((${WIDTH} - ${COLUMN}) / 2))` },
+  ".cm-gutters": { paddingLeft: `max(0px, calc((${WIDTH} - ${COLUMN}) / 2 - ${GUTTER}))` },
   ".cm-gutters ~ .cm-content .cm-line": { paddingLeft: "18px" },
   // a block drawn between the lines (Live Preview's figures, display math, title): in the column, as the lines' text
-  ".cm-content > .cm-in-column": { marginInline: `max(18px, calc((100cqw - ${COLUMN}) / 2))` },
+  ".cm-content > .cm-in-column": { marginInline: `max(18px, calc((${WIDTH} - ${COLUMN}) / 2))` },
   ".cm-gutters ~ .cm-content > .cm-in-column": { marginLeft: "18px" },
 });
 
@@ -378,7 +401,7 @@ const columnDrag = ViewPlugin.fromClass(
     /** The places of the lines (px from the scroller's left), the size of an em, the room beside the column, the
      *  width the column and its margins are laid out in. The margin is read from the lines as the page laid them out,
      *  not worked out again: with the page zoomed (the interface following the text), the container's width the
-     *  stylesheet goes by (`100cqw`) is not the scroller's width in the page's pixels, and the lines would be grabbed
+     *  stylesheet goes by (`--editor-width`) is not the scroller's width in the page's pixels, and the lines would be grabbed
      *  where they are not drawn. */
     measure() {
       const scroller = this.view.scrollDOM;
@@ -450,7 +473,7 @@ const columnDrag = ViewPlugin.fromClass(
 const prefsSlot = new Compartment();
 const prefsOf = (prefs: EditorPrefs): Extension => [
   indentUnit.of(INDENTS[prefs.indent] ?? INDENTS.two),
-  prefs.readable ? [readable, columnDrag, EditorView.editorAttributes.of({ style: `--column: ${prefs.width}em` })] : [],
+  prefs.readable ? [readable, widthKept, columnDrag, EditorView.editorAttributes.of({ style: `--column: ${prefs.width}em` })] : [],
   prefs.lineNumbers ? numbered : [],
 ];
 

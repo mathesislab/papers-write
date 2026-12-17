@@ -555,6 +555,9 @@
       if (file.draft.text === text()) return;
       taken = file.draft.text;
       replaceText(editor, file.draft.text);
+      // not typed here (the editor tells only what is typed in it): said, and shown as not saved, as where it was typed
+      onchange?.(text());
+      if (text() !== written) status = "editing";
     } catch {
       // the draft could not be read: this editor's text stays as it is
     }

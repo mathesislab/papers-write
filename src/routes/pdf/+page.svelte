@@ -153,11 +153,21 @@
     return () => window.removeEventListener("focus", tell);
   });
 
+  /** the pane beside a file, kept per file as a text's page keeps its own (`pane:<file>`) */
+  const paneKey = (file: string) => `pane:${file}`;
+  function keepPane() {
+    if (!path) return;
+    try {
+      if (notesBeside) localStorage.setItem(paneKey(path), "notes");
+      else localStorage.removeItem(paneKey(path));
+    } catch {}
+  }
   /** View ▸ Show Notes in a PDF's tab: the project's notes beside the PDF; with the panes in tabs, in their tab (from
    *  there, back here). */
   function showNotes() {
     if (inTabs) return void invoke("notes_tab_show").catch((e) => say(String(e)));
     notesBeside = !notesBeside;
+    keepPane();
     if (notesBeside) setTimeout(() => notesPane?.focus(), 100);
     else view?.focus();
   }
@@ -173,6 +183,7 @@
       // the pane takes the line as it opens
       if (notesBeside) await notesPane?.takeLines();
       else notesBeside = true;
+      keepPane();
       setTimeout(() => notesPane?.focus(), 100);
     } catch (e) {
       say(String(e));
@@ -205,6 +216,9 @@
     try {
       path = (await invoke<{ path: string | null }>("document")).path;
       unknown = "";
+      // the notes beside this PDF when it was shown last (the app quit, its tab closed): beside it again
+      // (whatever the window's width is now: a page just made is not yet as wide as its window; shown only beside)
+      if (path && localStorage.getItem(paneKey(path)) === "notes") notesBeside = true;
     } catch (e) {
       unknown = String(e);
       opened.done();
@@ -263,6 +277,19 @@
     ask();
     void showAsked();
     void pageAsked();
+    // started to be measured (`PW_MEASURE=pdfnotes`): the notes shown beside the PDF unless they are already (kept
+    // from the run before), and what the page shows said in the log
+    void invoke<string | null>("measuring").then((side) => {
+      if (side !== "pdfnotes") return;
+      const note = (what: string) => invoke("page_held", { what: `measure: ${what}`, ms: 0 });
+      const said = () => `width ${window.innerWidth}, in tabs ${inTabs}, notes beside ${notesBeside}, pane ${!!document.querySelector(".pane aside")}`;
+      void note(`at the start: ${said()}`);
+      setTimeout(() => {
+        void note(`after 3 s: ${said()}`);
+        if (!notesBeside) showNotes();
+        setTimeout(() => void note(`at the end: ${said()}`), 1500);
+      }, 3000);
+    });
     const stop = watchSettings((s) => {
       prefs = applyEditor(s);
       autosave = s.autosave;

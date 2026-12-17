@@ -103,6 +103,7 @@
   import { phrasesAt, plainOf } from "$lib/pdfSearch";
   import type { Spot } from "$lib/pdf";
   import { figureImage } from "$lib/pdfImage";
+  import { placeKept, placeKey } from "$lib/place";
   import { withImages } from "$lib/previewImages";
   import { timed, waited, watchHeld } from "$lib/held";
   import type { GitState } from "$lib/git";
@@ -284,6 +285,7 @@
     const going = await invoke<{ at: number; end: number; mark: boolean } | null>("pending_go_to").catch(() => null);
     if (going) {
       placed = true;
+      place.start();
       queueMicrotask(() => goTo(going));
     }
     // else where it was read last, once it is read
@@ -293,38 +295,11 @@
   /** Where the text was read last, per file (the pages' storage): the selection, and the place at the top of the
    *  view. Kept as the cursor or the view moves; the file opens there again (not when it is opened at a place: a
    *  match, Go to Source). */
-  type Place = { anchor: number; head: number; top: number };
-  const placeKey = (file: string) => `text-place:${file}`;
-  let placeTimer: ReturnType<typeof setTimeout> | undefined;
   let placed = false;
-  function keepPlace() {
-    clearTimeout(placeTimer);
-    placeTimer = setTimeout(() => {
-      const view = editor?.view();
-      if (!view || !path || !placed) return;
-      const { anchor, head } = view.state.selection.main;
-      const top = view.lineBlockAtHeight(view.scrollDOM.scrollTop).from;
-      try {
-        localStorage.setItem(placeKey(path), JSON.stringify({ anchor, head, top } satisfies Place));
-      } catch {}
-    }, 400);
-  }
+  const place = placeKept(() => path ?? null, () => editor?.view());
   function restorePlace() {
     placed = true;
-    const view = editor?.view();
-    if (!view || !path) return;
-    let place: Place | null = null;
-    try {
-      place = JSON.parse(localStorage.getItem(placeKey(path)) ?? "null");
-    } catch {}
-    if (!place) return;
-    const end = view.state.doc.length;
-    const at = (n: number) => Math.max(0, Math.min(n, end));
-    // a top below 0: at the end (opened from the next chapter's preview, going up)
-    view.dispatch({
-      selection: { anchor: at(place.anchor), head: at(place.head) },
-      effects: place.top < 0 ? EditorView.scrollIntoView(end, { y: "end" }) : EditorView.scrollIntoView(at(place.top), { y: "start" }),
-    });
+    place.restore();
   }
 
   /** A place to go to: a match selected, or a place found from a PDF marked (the cursor at its start). */
@@ -598,7 +573,6 @@
   /** The cursor's moves, told a moment later. */
   const cursor = EditorView.updateListener.of((u) => {
     // where the text is read, kept (the view moved, or the cursor)
-    if (u.selectionSet || u.viewportChanged || u.geometryChanged) timed("place kept", keepPlace);
     // the preview beside, scrolled with the text: matched again at the cursor's new line, at once
     // (not at each letter typed: the preview is matched again as it is drawn with the new text, `onloaded`)
     if (u.selectionSet && !u.docChanged && scrollsWith() && !previewLeads && !syncing) syncing = requestAnimationFrame(() => ((syncing = 0), previewFollows()));
@@ -1722,12 +1696,107 @@
 
   /** Started to be measured (`PW_MEASURE`): letters typed in the middle of the text, as fast as a fast typist, with
    *  the side asked shown; the log tells each step that held the page (`held.ts`). */
+  /** The notes typed in beside this text while their tab is open too (`PW_MEASURE=notes`): the notes' tab says its
+   *  text and whether it is shown as saved each time that changes, this page what the pane shows. */
+  /** The wheel, down to the end in steps: each time the view is thrown back said, with the sizes then. */
+  async function wheelDown(pv: EditorView, sleep: (ms: number) => Promise<unknown>, note: (what: string) => Promise<unknown>) {
+    const sizes = () => `height ${pv.scrollDOM.scrollHeight}, width ${pv.scrollDOM.clientWidth}x${pv.scrollDOM.clientHeight}, content ${Math.round(pv.contentDOM.getBoundingClientRect().width)}, viewport ${pv.viewport.from}-${pv.viewport.to}`;
+    await note(`the wheel from the top: ${sizes()}`);
+    for (let i = 0; i < 60; i++) {
+      pv.dom.dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY: 120 }));
+      const [before, was] = [pv.scrollDOM.scrollTop, sizes()];
+      pv.scrollDOM.scrollTop = before + 120;
+      await sleep(40);
+      if (pv.scrollDOM.scrollTop < before - 2) await note(`the wheel: JUMPED BACK from ${Math.round(before)} to ${Math.round(pv.scrollDOM.scrollTop)}; before ${was}; now ${sizes()}`);
+    }
+  }
+  async function measureNotes(sleep: (ms: number) => Promise<unknown>, note: (what: string) => Promise<unknown>) {
+    const notes = await invoke<{ path: string }>("project_notes");
+    const drawn = (v?: EditorView) => { const c = v?.dom.querySelector(".cm-cursor"); return c ? `${getComputedStyle(c).display} ${getComputedStyle(c).opacity}${v?.hasFocus ? " keys" : ""}` : "none"; };
+    const said = () => `${status}, ${current().length} chars, cursor ${editor?.view()?.state.selection.main.head} drawn ${drawn(editor?.view())}`;
+    if (notes.path === path) {
+      // the notes' tab: what it shows, as it changes
+      let last = "";
+      setInterval(() => void (said() !== last && note(`notes tab: ${(last = said())}`)), 200);
+      return;
+    }
+    toggleNotes();
+    await sleep(2500);
+    await invoke("open_document", { path: notes.path });
+    await sleep(4000);
+    const pane = () => `pane: ${notesPane?.unsaved() ? "editing" : "saved"}, ${notesPane?.view()?.state.doc.length} chars, cursor ${notesPane?.view()?.state.selection.main.head} drawn ${drawn(notesPane?.view())}`;
+    const type = (text: string) => {
+      const v = notesPane?.view();
+      if (v) v.dispatch({ changes: { from: 0, insert: text }, selection: { anchor: text.length }, userEvent: "input.type" });
+    };
+    await note(`start, ${pane()}`);
+    type("abc ");
+    await sleep(1500);
+    await note(`typed in the pane, ${pane()}`);
+    type("de ");
+    await sleep(100);
+    await notesPane?.flush();
+    await sleep(1500);
+    await note(`typed and saved at once in the pane, ${pane()}`);
+    type("xyz ");
+    await sleep(1500);
+    const v = notesPane?.view();
+    v?.dispatch({ changes: { from: 0, to: 4 }, userEvent: "delete" });
+    await sleep(1500);
+    await note(`typed and typed back in the pane, ${pane()}`);
+    type("last ");
+    await sleep(1500);
+    await note(`typed again in the pane, ${pane()}`);
+    // to the end of the notes, as the user goes there (a key, then the cursor and the view at the end): where the
+    // pane is from then on
+    const pv = notesPane?.view();
+    if (!pv) return;
+    const where = () => `scroll ${Math.round(pv.scrollDOM.scrollTop)} of ${pv.scrollDOM.scrollHeight - pv.scrollDOM.clientHeight}, cursor ${pv.state.selection.main.head} of ${pv.state.doc.length}`;
+    await note(`before the end, ${where()}`);
+    // this text's tab in front again: the pane in view, as when the user reads the notes beside the text
+    bringText();
+    await sleep(1500);
+    const steps: [string, () => void][] = [
+      ["a key and the cursor at the end", () => pv.dispatch({ selection: { anchor: pv.state.doc.length }, scrollIntoView: true, userEvent: "select" })],
+      ["typing at the end", () => pv.dispatch({ changes: { from: pv.state.doc.length, insert: "\n- typed at the end" }, selection: { anchor: pv.state.doc.length + 19 }, scrollIntoView: true, userEvent: "input.type" })],
+    ];
+    const watch = async (step: string, ms: number) => {
+      let [last, top] = ["", pv.scrollDOM.scrollTop];
+      for (let i = 0; i < ms / 50; i++) {
+        await sleep(50);
+        if (pv.scrollDOM.scrollTop < top - 2) await note(`${step}: JUMPED BACK from ${Math.round(top)} to ${Math.round(pv.scrollDOM.scrollTop)}`);
+        top = pv.scrollDOM.scrollTop;
+        if (i % 10 === 9 && where() !== last) await note(`${step}, after ${(i + 1) * 50} ms: ${(last = where())}`);
+      }
+    };
+    // the wheel, down to the end in steps, from the top
+    pv.dispatch({ selection: { anchor: 0 }, scrollIntoView: true });
+    await sleep(2500);
+    await wheelDown(pv, sleep, note);
+    await watch("the wheel to the end", 3000);
+    for (const [step, act] of steps) {
+      pv.dom.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "End", ctrlKey: true }));
+      act();
+      await watch(step, 3000);
+    }
+    await note("done");
+  }
+
   async function measure() {
     const side = await invoke<string | null>("measuring").catch(() => null);
     if (!side) return;
     const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
     const note = (what: string) => invoke("page_held", { what: `measure: ${what}`, ms: 0 });
     await sleep(6000);
+    if (side === "main-wheel") {
+      const v = editor?.view();
+      if (!v) return;
+      v.dispatch({ selection: { anchor: 0 }, scrollIntoView: true });
+      await sleep(1000);
+      await wheelDown(v, sleep, note);
+      return void note("done");
+    }
+    if (side === "notes") return void measureNotes(sleep, note);
     const view = editor?.view();
     if (!view || !markdown) return void note("no text to type in");
     if (side === "preview" || side === "race") togglePreview();
@@ -1865,6 +1934,7 @@
     return () => {
       unheld();
       stop();
+      place.stop();
       unlisten.forEach((u) => u.then((f) => f()));
     };
   });
@@ -1955,7 +2025,7 @@
         spelling={spelling ? speller : undefined}
         onoutline={markdown || latex ? (h, i) => ([headings, here] = [h, i]) : undefined}
         autofocus
-        extensions={[cursor, scrolled, moveLines]}
+        extensions={[cursor, scrolled, moveLines, place.extension]}
         review={inText ? undefined : session.handlers}
         critic={inText ? { initials } : undefined}
         onmarks={(m) => (marks = m)}

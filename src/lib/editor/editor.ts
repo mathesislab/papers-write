@@ -92,6 +92,9 @@ const theme = (mono: boolean) =>
     ".cm-content": { lineHeight: mono ? "1.5" : "1.6", padding: "10px 0 40px", caretColor: "var(--accent)" },
     ".cm-line": { padding: "0 18px" },
     ".cm-cursor": { borderLeftColor: "var(--accent)", borderLeftWidth: "2px" },
+    // the cursor of an editor without the keys still shown, fainter and steady: the notes beside a text and their tab
+    // are at the same place, and each shows where that is (CodeMirror hides it there)
+    "&:not(.cm-focused) > .cm-scroller > .cm-cursorLayer .cm-cursor": { display: "block", opacity: "0.45" },
     "&.cm-focused .cm-selectionBackground, .cm-selectionBackground": { background: "var(--selection)" },
     ".cm-placeholder": { color: "var(--muted)" },
     // every tooltip of the editor (hover, problems, completion) in the page's colours, light or dark: CodeMirror's

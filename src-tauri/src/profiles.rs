@@ -432,6 +432,10 @@ mod tests {
         // building now, after a failure: the failure is still the last build's
         assert!(last_build_failed(&format!("{ok}{bad}texmark: change in main.md\n")));
         assert!(!last_build_failed(""));
+        // a build that made its PDF, with a warning in these words
+        assert!(!last_build_failed(&format!("{ok}Latexmk: Summary of warnings from last run of *latex:\n  Latex failed to resolve 2 reference(s)\n{ok}")));
+        // another tool's watch, which says nothing of how the build went
+        assert!(last_build_failed("waiting\nerror: no such file\nwaiting for changes\n"));
     }
 
     #[test]
@@ -564,6 +568,16 @@ fn last_build_failed(log: &str) -> bool {
     // the last build: the lines before the last wait, after the wait before it
     let end = lines.iter().rposition(|l| waits(l)).unwrap_or(lines.len());
     let start = lines[..end].iter().rposition(|l| waits(l)).map_or(0, |i| i + 1);
+    // texmark says how each build went on the line where it waits again: that line decides, since a build that
+    // made its PDF still writes warnings with these words (latexmk's "Latex failed to resolve 2 reference(s)")
+    if let Some(said) = lines.get(end).map(|l| l.to_lowercase()) {
+        if said.contains("build ok") {
+            return false;
+        }
+        if said.contains("build failed") {
+            return true;
+        }
+    }
     lines[start..(end + 1).min(lines.len())].iter().any(|l| {
         let l = l.to_lowercase();
         ["failed", "fatal error", "no output pdf", "traceback (most recent call last)", "error:"].iter().any(|m| l.contains(m))

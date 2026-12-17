@@ -1,6 +1,7 @@
 //! From a PDF to its source: the place clicked in a PDF (⌃-click in the pdf.js view), and that file opened with the
 //! cursor there. Exactly where the build left a map beside the PDF: texmark's `<pdf>.srcmap.json` (`texmark sync
 //! backward`, from the PDF to its Markdown), else SyncTeX's `<pdf>.synctex.gz` (`synctex edit`, to its LaTeX).
+//! Only for a PDF made from the project's sources (`built_from`): another PDF kept in the project goes nowhere.
 //! Otherwise by the words clicked, searched in every source file of the project, so chapters, `\include`,
 //! `\includeonly` and draft passes need nothing of their own: the word clicked where the words around it are those it
 //! has in the PDF, in their order (`word_place`); else the line of the PDF where its longest run of words is
@@ -50,10 +51,24 @@ fn offset_of(text: &str, line: u32, column: usize) -> usize {
     at
 }
 
-/// Where the text clicked in `pdf` is in its sources: the file, and the UTF-16 offset of the words found.
+/// Whether `pdf` is one made from the sources `files`: the build left a map beside it, it is in a build folder
+/// (`build`, `build-full`, …), or one of the sources has its name (`paper.md` for `paper.pdf`). Any other PDF (a
+/// reference, another version of the paper kept in the project) has no source to go to, however alike its words.
+fn built_from(pdf: &Path, files: &[PathBuf]) -> bool {
+    beside(pdf, ".srcmap.json").is_some()
+        || beside(pdf, ".synctex.gz").is_some()
+        || pdf.parent().and_then(Path::file_name).is_some_and(|n| n.to_string_lossy().starts_with("build"))
+        || files.iter().any(|f| f.file_stem().is_some() && f.file_stem() == pdf.file_stem())
+}
+
+/// Where the text clicked in `pdf` is in its sources: the file, and the UTF-16 offset of the words found; none for a
+/// PDF that was not made from them (`built_from`).
 pub fn find(pdf: &Path, text: &str, word: &str, around: &Around) -> Option<(PathBuf, usize, usize)> {
     let root = root_of(pdf)?;
     let files = sources(&root);
+    if !built_from(pdf, &files) {
+        return None;
+    }
     let texts: Vec<String> = files.iter().map(|f| std::fs::read_to_string(f).unwrap_or_default()).collect();
     let modified = |i: usize| std::fs::metadata(&files[i]).and_then(|m| m.modified()).unwrap_or(SystemTime::UNIX_EPOCH);
     // the PDF's own source first among equals (`paper.md` for `paper.pdf`), then the file changed last
@@ -429,6 +444,26 @@ mod tests {
 
     fn around(before: &str, after: &str) -> Around {
         Around { before: words_of(before), after: words_of(after) }
+    }
+
+    #[test]
+    fn only_a_pdf_made_from_the_sources_is_searched_in_them() {
+        let root = std::env::temp_dir().join(format!("pdfsync-built-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("build")).unwrap();
+        let text = "The sea level rises along the coast, as the ocean warms and the ice sheets melt.\n";
+        std::fs::write(root.join("main.md"), text).unwrap();
+        let around = Around { before: vec!["sea".into(), "level".into()], after: vec!["along".into(), "the".into(), "coast".into()] };
+        let found = |pdf: &str| find(&root.join(pdf), "The sea level rises along the coast", "rises", &around).map(|f| f.0);
+        // the PDF of the source, beside it or in a build folder
+        assert_eq!(found("main.pdf"), Some(root.join("main.md")));
+        assert_eq!(found("build/other.pdf"), Some(root.join("main.md")));
+        // another PDF kept in the project, with the same words: no source
+        assert_eq!(found("paper-draft.pdf"), None);
+        // unless its build left a map beside it
+        std::fs::write(root.join("paper-draft.synctex.gz"), "").unwrap();
+        assert_eq!(found("paper-draft.pdf"), Some(root.join("main.md")));
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

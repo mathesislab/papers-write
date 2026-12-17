@@ -309,6 +309,10 @@
   let timer: ReturnType<typeof setTimeout> | undefined;
   /** a draft of the text is kept (`drafts`), to drop once it is saved or back to what the file holds */
   let drafted = false;
+  /** the text taken from another editor of the file (its draft: `draftChanged`): not this editor's own typing */
+  let taken: string | null = null;
+  /** whether this editor holds typing of its own that is not written: not the file's text, nor another editor's */
+  const mine = () => text() !== written && text() !== taken;
   /** the review's items and mode given before the file was read */
   let items: ReviewItem[] | undefined;
   let mode: ReviewMode = "edit";
@@ -450,6 +454,8 @@
       return;
     }
     status = "editing";
+    // another editor's draft shown here: kept and written by that editor, or by this one when saved here
+    if (now === taken) return;
     if (autosave) timer = setTimeout(write, 500);
     else if (drafts) timer = setTimeout(keepDraft, 300);
   }
@@ -466,9 +472,10 @@
     }
   }
 
+  /** The draft gone: this editor's, or the one another editor of the file kept (the text is saved, or as the file). */
   function dropDraft() {
-    if (drafted && drafts) drafts.drop(path).catch(() => {});
-    drafted = false;
+    if (drafts && path) drafts.drop(path).catch(() => {});
+    [drafted, taken] = [false, null];
   }
 
   /** What was typed, written to the file it was read from. */
@@ -500,8 +507,8 @@
 
   /** The file read again, what was typed dropped (Reload of the bar). */
   async function discard() {
-    if (drafted && drafts) await drafts.drop(path).catch(() => {});
-    drafted = false;
+    if (drafts && path) await drafts.drop(path).catch(() => {});
+    [drafted, taken] = [false, null];
     await reload();
   }
 
@@ -513,9 +520,13 @@
       // what is in the editor already: it is what was written
       if (file.text === text()) {
         written = file.text;
+        taken = null;
         [status, error] = ["saved", ""];
-      } else if (text() === written) show({ ...file, draft: null });
-      else conflict = true;
+      } else if (!mine()) {
+        // nothing typed here: the file as it is now (saved by another editor of it, a moment after its last draft)
+        taken = null;
+        show({ ...file, draft: null });
+      } else conflict = true;
     } catch (e) {
       failed(e);
     }
@@ -523,12 +534,26 @@
 
   /** Another editor of the same file kept a draft of it (a draft is what is typed and not saved: autosave off): its
    *  text taken here too, so that every editor of a file shows the last of what was typed (the notes beside each text
-   *  and in their tab). As typed here, so not saved either; nothing when it is what this editor has. */
+   *  and in their tab). As typed here, so not saved either; nothing when it is what this editor has. Also told when
+   *  the draft goes: the editors that showed it show the file again, as saved. */
   export async function draftChanged() {
     if (!editor || !drafts) return;
     try {
       const file = await load();
-      if (gone || file.path !== path || !file.draft || file.draft.text === text()) return;
+      if (gone || file.path !== path) return;
+      if (!file.draft) {
+        // the draft is gone (saved, or typed back to the file's text, in another editor): the file's text here too,
+        // unless something typed here is not written
+        if (mine() || conflict) return;
+        taken = null;
+        if (file.text === text()) {
+          written = file.text;
+          [status, error] = ["saved", ""];
+        } else show({ ...file, draft: null });
+        return;
+      }
+      if (file.draft.text === text()) return;
+      taken = file.draft.text;
       replaceText(editor, file.draft.text);
     } catch {
       // the draft could not be read: this editor's text stays as it is

@@ -85,7 +85,10 @@ pub fn draft_drop(app: AppHandle, path: String) {
 
 pub fn drop_draft(app: &AppHandle, path: &Path) {
     if let Ok(file) = file_of(app, &path.to_string_lossy()) {
-        let _ = fs::remove_file(file);
+        // the other editors of the file told, when there was one: they showed it as not saved
+        if fs::remove_file(file).is_ok() {
+            let _ = app.emit("draft-changed", path.to_string_lossy());
+        }
     }
 }
 

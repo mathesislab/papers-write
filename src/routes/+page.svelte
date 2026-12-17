@@ -1020,7 +1020,19 @@
       return;
     }
     if (!path) return say("Save the document first: the notes are the project's");
-    notesBeside = !notesBeside;
+    if (notesBeside) return putNotes(false, keep);
+    // not beside themselves: the notes' own text is not shown twice
+    const of = path;
+    void invoke<{ path: string }>("project_notes")
+      .then((notes) => {
+        if (of !== path) return;
+        if (notes.path === path) return void (keep && say("This text is the project's notes"));
+        putNotes(true, keep);
+      })
+      .catch((e) => say(String(e)));
+  }
+  function putNotes(shown: boolean, keep: boolean) {
+    notesBeside = shown;
     if (notesBeside) [previewing, pdfBeside, panel] = [false, false, false];
     if (keep) keepPane();
     if (notesBeside && keep) setTimeout(focusPane, 100);

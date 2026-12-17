@@ -5,6 +5,8 @@
   // the previous, next, first and last page, Go to Page… (⌥⌘G). The PDF is read again, at the same page, when it
   // changes on disk (`file-changed`: a build writes it, in several passes: a moment after the last). A ⌘-click on its
   // text (Ctrl elsewhere) opens the source there (`open_source_at`). Either view (pdf.ts) does all of this.
+  // The project's notes are shown beside the PDF (View ▸ Show Notes, Add Note Here: NotesPane, as beside a text), or
+  // in their tab while the panes are in tabs (View ▸ Panes, a narrow window).
 
   import { showSourceIn } from "$lib/pdfPlace";
   import { invoke } from "@tauri-apps/api/core";
@@ -17,7 +19,10 @@
   import { part, ready, showMenu } from "papers-write/project";
   import { Menu, MenuItem, PredefinedMenuItem } from "@tauri-apps/api/menu";
   import { LogicalPosition } from "@tauri-apps/api/dpi";
-  import { mac } from "papers-write/editor";
+  import { mac, PREFS, type EditorPrefs, type FileRead } from "papers-write/editor";
+  import NotesPane from "$lib/NotesPane.svelte";
+  import { applyEditor, watchSettings } from "$lib/settings";
+  import { getCurrentWebview } from "@tauri-apps/api/webview";
   import Frame from "$lib/Frame.svelte";
   import Build from "$lib/Build.svelte";
   import "$lib/theme.css";
@@ -88,9 +93,73 @@
     }
   }
 
-  /** View ▸ Show Notes in a PDF's tab: the project's notes in their tab (from there, back here). */
+  // The notes beside the PDF: the pane of a text's page (its width kept for the window, its form View ▸ Panes').
+  let notesBeside = $state(false);
+  let notesPane = $state<NotesPane>();
+  let panes = $state<HTMLElement>();
+  let prefs = $state<EditorPrefs>(PREFS);
+  let autosave = $state(false);
+  const NARROW = 1440;
+  const readPanes = () => {
+    try {
+      return localStorage.getItem("panes") ?? "side";
+    } catch {
+      return "side";
+    }
+  };
+  let panesMode = $state(readPanes());
+  let narrow = $state(window.innerWidth < NARROW);
+  const inTabs = $derived(panesMode === "tabs" || (panesMode === "auto" && narrow));
+  const widthKey = `pane-share:${getCurrentWebview().label}`;
+  let width = $state(Number(localStorage.getItem(widthKey)) || 0);
+  async function readFile(file: string): Promise<FileRead> {
+    const [text, draft, history] = await Promise.all([
+      invoke<string>("read_text", { path: file }),
+      invoke<FileRead["draft"]>("draft_read", { path: file }).catch(() => null),
+      invoke<FileRead["history"]>("history_read", { path: file }).catch(() => null),
+    ]);
+    return { path: file, text, draft, history };
+  }
+  const drafts = {
+    write: (p: string, text: string, base: string) => invoke<void>("draft_write", { path: p, text, base }),
+    drop: (p: string) => invoke<void>("draft_drop", { path: p }),
+  };
+  /** The split dragged: the width of the notes, kept for the window. */
+  function drag(e: PointerEvent) {
+    const bar = e.currentTarget as HTMLElement;
+    bar.setPointerCapture(e.pointerId);
+    const move = (m: PointerEvent) => {
+      const total = panes?.clientWidth ?? 0;
+      if (!total) return;
+      const px = Math.min(Math.max(panes!.getBoundingClientRect().right - m.clientX, 240), total - 240);
+      width = Math.round((px / total) * 1000) / 1000;
+    };
+    const stop = () => {
+      bar.removeEventListener("pointermove", move);
+      bar.removeEventListener("pointerup", stop);
+      try {
+        localStorage.setItem(widthKey, String(width));
+      } catch {}
+    };
+    bar.addEventListener("pointermove", move);
+    bar.addEventListener("pointerup", stop);
+  }
+  // View ▸ Show Notes says Hide while they are shown: told as it changes, and as the window comes to the front
+  $effect(() => {
+    const shown = { preview: false, pdf: false, notes: notesBeside, panes: panesMode };
+    const tell = () => invoke("view_shown", shown).catch(() => {});
+    tell();
+    window.addEventListener("focus", tell);
+    return () => window.removeEventListener("focus", tell);
+  });
+
+  /** View ▸ Show Notes in a PDF's tab: the project's notes beside the PDF; with the panes in tabs, in their tab (from
+   *  there, back here). */
   function showNotes() {
-    void invoke("notes_tab_show").catch((e) => say(String(e)));
+    if (inTabs) return void invoke("notes_tab_show").catch((e) => say(String(e)));
+    notesBeside = !notesBeside;
+    if (notesBeside) setTimeout(() => notesPane?.focus(), 100);
+    else view?.focus();
   }
   /** Add Note Here: a line started in the notes with the date and a link to the page in view, the notes shown. */
   async function noteHere() {
@@ -100,7 +169,11 @@
       // the words selected in the PDF, quoted in the note and looked for on its page when its link is followed
       const quote = window.getSelection()?.toString().replace(/\s+/g, " ").trim() || null;
       await invoke("note_here", { date, place: { page: current, quote } });
-      await invoke("notes_tab_show");
+      if (inTabs) return void (await invoke("notes_tab_show"));
+      // the pane takes the line as it opens
+      if (notesBeside) await notesPane?.takeLines();
+      else notesBeside = true;
+      setTimeout(() => notesPane?.focus(), 100);
     } catch (e) {
       say(String(e));
     }
@@ -190,9 +263,20 @@
     ask();
     void showAsked();
     void pageAsked();
+    const stop = watchSettings((s) => {
+      prefs = applyEditor(s);
+      autosave = s.autosave;
+    });
+    const resized = () => (narrow = window.innerWidth < NARROW);
+    const stored = (e: StorageEvent) => void (e.key === "panes" && (panesMode = readPanes()));
+    window.addEventListener("resize", resized);
+    window.addEventListener("storage", stored);
     const unlisten = [
+      listen<string>("panes", (e) => (panesMode = e.payload)),
       listen("show-source", () => void showAsked()),
       listen("page-to", () => void pageAsked()),
+      // File ▸ Save: the notes beside the PDF, what is typed in them written
+      listen<string>("menu", (e) => void (e.payload === "save" && notesBeside && notesPane?.flush())),
       listen("notes-pane", showNotes),
       listen("note-here", () => void noteHere()),
       // View ▸ Show PDF with this PDF in front (shown from a text, panes in tabs): back to the text, as a toggle
@@ -201,6 +285,9 @@
       listen("print", () => void (path ? printPdf(path).catch((e) => say(`Print: ${e}`)) : undefined)),
       listen("opened", ask), listen("file-changed", changed), listen<string>("pdf", (e) => command(e.payload)), listen<boolean>("tab-shown", (e) => (front = e.payload)), listen<string>("find", (e) => command(e.payload)), listen<string>("go", (e) => go(e.payload))];
     return () => {
+      stop();
+      window.removeEventListener("resize", resized);
+      window.removeEventListener("storage", stored);
       clearTimeout(timer);
       clearTimeout(noteTimer);
       unlisten.forEach((u) => u.then((f) => f()));
@@ -221,6 +308,7 @@
   <PdfTools bind:this={tools} {view} {current} {count} {outline}>
     {#snippet lead()}<button class="name" class:said={note} title={note || path || ""} onclick={changeMenu}>{note || name} ▾</button>{/snippet}
   </PdfTools>
+  <div class="panes" bind:this={panes}>
   <div class="viewer">
     {#if path}
       {#key `${path}:${reads}`}
@@ -242,6 +330,15 @@
     {:else if unknown}
       <p class="unknown">This window's PDF could not be known: {unknown}</p>
     {/if}
+  </div>
+  {#if notesBeside && path && !inTabs}
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div class="split" onpointerdown={drag}></div>
+    <div class="pane" style:width={width ? `${width * 100}%` : "45%"}>
+      <NotesPane bind:this={notesPane} read={readFile} {drafts} {autosave} {prefs} onsay={say} onhide={showNotes} />
+      <button class="close-pane" onclick={showNotes} title="Hide Notes" aria-label="Hide Notes">×</button>
+    </div>
+  {/if}
   </div>
   <!-- the foot, as a text's: the project's build (Build With, Also Build on Save) and what runs in the background, so
        that a PDF in a tab of its own shows it too -->
@@ -289,11 +386,51 @@
   .name.said {
     color: var(--fg);
   }
+  .panes {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    position: relative;
+  }
   .viewer {
     background: var(--viewer);
     flex: 1;
     position: relative;
+    min-width: 0;
     min-height: 0;
+  }
+  .split {
+    flex: none;
+    width: 5px;
+    cursor: col-resize;
+    background: var(--line);
+  }
+  .pane {
+    position: relative;
+    flex: none;
+    min-width: 240px;
+    max-width: 80%;
+  }
+  .close-pane {
+    position: absolute;
+    z-index: 4;
+    top: 3px;
+    right: 6px;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    font-size: 16px;
+    line-height: 1;
+    color: var(--muted);
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    opacity: 0.85;
+    cursor: pointer;
+  }
+  .close-pane:hover {
+    color: var(--fg);
+    opacity: 1;
   }
   .unknown {
     margin: 3em auto;

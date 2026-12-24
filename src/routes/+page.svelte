@@ -1913,6 +1913,9 @@
         inFront = e.payload;
         if (e.payload && toConvert) convertPanes();
         if (e.payload && inTabs) setActive(false);
+        // the text given the keys as its tab comes to the front, unless something of the page has them: its cursor
+        // is drawn (and blinks) only with them, and a tab never clicked in showed none
+        if (e.payload && (!document.activeElement || document.activeElement === document.body)) editor?.focus();
         if (!e.payload || !toFlash) return;
         const { from, to } = toFlash;
         toFlash = null;

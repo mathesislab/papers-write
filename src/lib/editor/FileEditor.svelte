@@ -31,6 +31,7 @@
   // the suggestions and comments are drawn over the text and typing in suggest mode makes the user's suggestions.
 
   import { indentLess, indentMore, redo as stepForward, undo as stepBack } from "@codemirror/commands";
+  import { timed } from "../held";
   import { Compartment, Prec, type Extension } from "@codemirror/state";
   import { Decoration, EditorView, keymap } from "@codemirror/view";
   import { StateEffect, StateField } from "@codemirror/state";
@@ -38,6 +39,7 @@
   import { PREFS, historyOf, insertSymbol, makeEditor, replaceText, selectedWords, setPrefs, setRules, setSpelling, type EditorPrefs } from "./editor";
   import type { Completion, Diagnostics, HoverSources, Spelling } from "./types";
   import { recheck } from "./diagnostics";
+  import { clickPos, keepPlace, rendered } from "./rendered";
   import { findBar, find as findIn, replaceEverywhere, type FindBar, type FindCommand, type ProjectQuery } from "./find";
   import { format as formatIn, type Format } from "./format";
   import { currentHeading, outline as outlineOf, type Heading } from "./outline";
@@ -55,7 +57,7 @@
   } from "./review/review";
   import { criticMarks, criticReview, decideAll, decideMark, marksHere } from "./review/criticMode";
   import { commentOn, type Mark } from "./review/critic";
-  import { livePreview } from "./livePreview";
+  import { latexFigures } from "./latexFigures";
   import type { ReviewHandlers, ReviewItem, ReviewMode, ReviewView } from "./review/types";
   import SymbolList from "./SymbolList.svelte";
   import { DEFAULTS, LATEX, merged } from "./symbols";
@@ -84,6 +86,7 @@
     critic,
     onmarks,
     figures,
+    pageSheet,
     onchange,
     status = $bindable("saved"),
     error = $bindable(""),
@@ -143,9 +146,12 @@
     critic?: { initials: string };
     /** the CriticMarkup marks of the text, told as they change (with `critic`) */
     onmarks?: (marks: Mark[]) => void;
-    /** with it, Live Preview: the text shown rendered but where the cursor is, the figures under their lines, their
-     *  images from it (a data URI, none: not found); the math and the citations rendered by `hover` */
+    /** with it, Live Preview: a LaTeX file's figures under their lines, their images from it (a data URI, none: not
+     *  found); a Markdown text as the app renders it, with `pageSheet` */
     figures?: (path: string) => Promise<string | null>;
+    /** with `figures`, Live Preview of a Markdown text as the app's preview renders it (rendered.ts): the stylesheet
+     *  of its page; the HTML of the blocks given by `setRendered` (`view()`) */
+    pageSheet?: string;
     /** the text after each change typed, and as the file is read */
     onchange?: (text: string) => void;
     /** whether what is shown is written; `error` says what failed */
@@ -213,7 +219,8 @@
     EditorView.domEventHandlers({
       mousedown(e, view) {
         if (!onsync || e.button !== 0 || !(e.ctrlKey || e.metaKey) || e.altKey) return false;
-        const pos = view.posAtCoords({ x: e.clientX, y: e.clientY });
+        // on a rendered block (Live Preview), the word clicked there
+        const pos = clickPos(view, e);
         if (pos == null) return false;
         e.preventDefault();
         view.dispatch({ selection: { anchor: pos } });
@@ -253,13 +260,13 @@
    *  one reads, scrolls or types, without a click. */
   const shownAt = (view: EditorView) => view.lineBlockAtHeight(view.scrollDOM.scrollTop + 24).from;
   const selection = EditorView.updateListener.of((u) => {
-    if (u.selectionSet || u.docChanged) selected = selectedWords(u.state);
+    if (u.selectionSet || u.docChanged) selected = timed("selected words", () => selectedWords(u.state));
     findbar = findBar(u.state);
     if (onoutline && (u.docChanged || u.selectionSet || u.viewportChanged || u.geometryChanged)) {
       const before = here;
-      if (u.docChanged) headings = outlineOf(u.state);
-      here = currentHeading(headings, shownAt(u.view));
-      if (u.docChanged || here !== before) onoutline(headings, here);
+      if (u.docChanged) headings = timed("outline", () => outlineOf(u.state));
+      here = timed("heading shown", () => currentHeading(headings, shownAt(u.view)));
+      if (u.docChanged || here !== before) timed("outline told", () => onoutline(headings, here));
     }
   });
   /** Scrolled: the heading of what shows now, told (once a frame). */
@@ -318,12 +325,15 @@
   /** Live Preview, on with the images of the figures it is given (`figures`), and the source they were given with */
   const figuresSlot = new Compartment();
   let figured: typeof figures;
-  const previewOf = (image: typeof figures) => (image ? livePreview({ image, hover, latex }) : []);
+  // a LaTeX file: its figures under their lines; a Markdown text: its blocks as the app's preview renders them
+  const previewOf = (image: typeof figures) => (!image ? [] : latex ? latexFigures(image) : pageSheet ? rendered(pageSheet) : []);
   $effect(() => {
     const now = figures;
     if (!editor || now === figured) return;
     figured = now;
-    editor.dispatch({ effects: figuresSlot.reconfigure(previewOf(now)) });
+    // the cursor's line (or the top of the view) kept where it is: the lines above change height
+    const place = keepPlace(editor);
+    editor.dispatch({ effects: [figuresSlot.reconfigure(previewOf(now)), ...(place ? [place] : [])] });
   });
 
   const reviewSlot = new Compartment();
@@ -333,7 +343,7 @@
   let critical = false;
   const criticOf = () => criticReview(() => critic?.initials ?? "");
   const marksTold = EditorView.updateListener.of((u) => {
-    if (critical && u.docChanged) onmarks?.(criticMarks(u.state));
+    if (critical && u.docChanged) timed("critic marks", () => onmarks?.(criticMarks(u.state)));
   });
   $effect(() => {
     const now = !!critic;
@@ -627,13 +637,13 @@
   }
 
   /** A place of the file's text found elsewhere (from a PDF): the cursor at its start, the place marked till the user
-   *  types or moves. */
-  export function markFound(from: number, to: number) {
+   *  types or moves; scrolled to the middle of the view, or not (`scroll: "none"`, the app scrolls). */
+  export function markFound(from: number, to: number, scroll: "center" | "none" = "center") {
     if (!editor) return void (selecting = { from, to, mark: true });
     [from, to] = inEditor(from, to);
     const end = editor.state.doc.length;
     [from, to] = [Math.min(from, end), Math.min(to, end)];
-    editor.dispatch({ selection: { anchor: from }, effects: [EditorView.scrollIntoView(from, { y: "center" }), showFound(from, to)] });
+    editor.dispatch({ selection: { anchor: from }, effects: [...(scroll === "center" ? [EditorView.scrollIntoView(from, { y: "center" })] : []), showFound(from, to)] });
     editor.focus();
   }
 

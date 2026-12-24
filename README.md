@@ -371,7 +371,13 @@ them) are proposed upstream; until they are released,
 - In a `.tex` file with `\input`, `\include` or `\subfile`, a `\ref` to a label
   defined in an included file is not flagged.
 - Review menu: suggestions and comments kept in files beside the document
-  (`.papers-write/review/<file>/`, one file per person, only appended to).
+  (`.papers-write/review/<file>/`, one file per person, only appended to), or in
+  the text itself, as CriticMarkup. Project Settings, or the ▾ of the mode at the
+  right of the toolbar, says which for a project. Otherwise they are in the
+  files, or in the text of a Markdown document that has such marks already.
+  In the text, a mark is accepted or rejected from its tooltip, also in the
+  blocks Live Preview renders, or from the panel; the replies, the filters and
+  the views below are for the files only.
   Suggest Changes (⇧⌘E) makes typing a suggestion of yours instead of an edit
   (the mode at the right of the toolbar, per window: Editing or Suggesting, a
   click on either switches, Suggesting in your colour; its ▾ the views).
@@ -432,8 +438,8 @@ them) are proposed upstream; until they are released,
     change back and rejecting it leaves it out. The document must have nothing
     uncommitted. A sheet says what happened ("Jane Doe's edits since a1b2c3d,
     back as suggestions"); commit when you like (Git ▸ Commit…).
-  - In a project that keeps its review in the text (`review = "in-file"`),
-    both (and Compare as Suggestions…) write the changes into the document as
+  - Where suggestions are kept in the text (Review menu, above), both (and
+    Compare as Suggestions…) write the changes into the document as
     CriticMarkup instead of the
     review's notes: `{++ ++}`, `{-- --}`, `{~~ ~> ~~}`, each followed by its
     commit's author (`{>>@Jane Doe:<<}`), the marks Export as CriticMarkup

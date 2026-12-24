@@ -68,3 +68,10 @@ test("the citation keys, where they are", () => {
   assert.equal(doc.slice(first.from, first.to), "a2020");
   assert.deepEqual(citationKeys(make("\\cite{p,q} \\citep[see]{r}", true)).map((k) => k.key), ["p", "q", "r"]);
 });
+
+test("a figure without a label written has one from its file's name, as texmark gives it", () => {
+  const doc = "![A](/images/sat-ano.png)\n\n![B](b.png){width=50%}\n\n![C](c.png){#fig:own}\n\nSee \\ref{fig:sat-ano}, @fig:b, @fig:c and @fig:own.\n";
+  assert.deepEqual(texts(doc), [["fig:c", "no label fig:c in the document"]]);
+  // an image within a paragraph is no figure
+  assert.deepEqual(texts("Text ![A](a.png) more.\n\nSee @fig:a.\n"), [["fig:a", "no label fig:a in the document"]]);
+});

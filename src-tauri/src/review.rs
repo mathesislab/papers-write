@@ -234,13 +234,13 @@ fn comment(doc: &Path, me: &Person, text: &str, from: usize, to: usize, body: &s
 /// Who the user is: the git `user.name` and `user.email` of the document's folder, else the full name of the user in
 /// the system, else `$USER`.
 /// Where the suggestions and comments of the page's document are kept: "notes" (the review's files) or "in-file"
-/// (CriticMarkup in the text), as its project says.
+/// (CriticMarkup in the text), as its project says, else as its text and review do (`project::review_store_of`).
+/// `text`: the text as typed; none: the file's.
 #[papers_guard::command]
-pub fn review_store(window: Webview) -> &'static str {
-    match crate::documents::path_of(window.app_handle(), window.label()) {
-        Some(path) => write_core::project::review_store_of(&path).name(),
-        None => "notes",
-    }
+pub async fn review_store(window: Webview, text: Option<String>) -> Result<&'static str, String> {
+    let Some(path) = crate::documents::path_of(window.app_handle(), window.label()) else { return Ok("notes") };
+    let text = text.unwrap_or_else(|| std::fs::read_to_string(&path).unwrap_or_default());
+    Ok(write_core::project::review_store_of(&path, &text).name())
 }
 
 #[papers_guard::command]

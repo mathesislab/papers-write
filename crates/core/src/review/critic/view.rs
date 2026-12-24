@@ -6,6 +6,10 @@
 //! and `critic-note` (a comment). A span is a line at most: a mark over several lines is a span on each, the marker
 //! of a heading, a list item or a quote at the start of a line left before it, so the blocks stay what they are.
 //! Code (fenced blocks, inline code) is left as it is, and so is a mark that is not closed.
+//!
+//! In math (`$…$`, `$$…$$`) no span can be: pandoc would read none of the math. A mark there is drawn as the math
+//! allows, its suggestion accepted, what it inserts underlined (pandoc's math has no colour and no strike); a comment
+//! is left out.
 
 use serde::{Deserialize, Serialize};
 
@@ -26,11 +30,30 @@ const MARKS: [(&str, &str); 5] = [("{++", "++}"), ("{--", "--}"), ("{~~", "~~}")
 
 /// `text` with its CriticMarkup shown as `how` says.
 pub fn shown(text: &str, how: Shown) -> String {
+    draw(text, how, false)
+}
+
+/// `shown`, each span drawn saying which mark it is of: `data-critic`, where the mark starts in `text`, in UTF-16
+/// units (as the editor counts). For Live Preview, where a mark is accepted or rejected from its span.
+pub fn shown_placed(text: &str, how: Shown) -> String {
+    draw(text, how, true)
+}
+
+/// Whether `text` has suggestions as CriticMarkup: an insertion, a deletion or a replacement, not in code.
+pub fn has_suggestions(text: &str) -> bool {
+    ["{++", "{--", "{~~"].iter().any(|m| text.contains(m)) && shown(text, Shown::Accepted) != shown(text, Shown::Original)
+}
+
+fn draw(text: &str, how: Shown, placed: bool) -> String {
     if !text.contains('{') {
         return text.to_string();
     }
     let mut out = String::with_capacity(text.len() + text.len() / 8);
     let mut fence: Option<String> = None;
+    // in math: `$` or `$$`, the mark that ends it
+    let mut math: Option<&str> = None;
+    // the last mark's start, in bytes and in UTF-16 units: counted on from it
+    let mut last = (0, 0);
     let mut i = 0;
     while i < text.len() {
         let line_start = i == 0 || text.as_bytes()[i - 1] == b'\n';
@@ -56,7 +79,35 @@ pub fn shown(text: &str, how: Shown) -> String {
             }
         }
         let c = text[i..].chars().next().unwrap();
-        if c == '`' {
+        // an escaped character (`\$`): as it is
+        if c == '\\'
+            && let Some(next) = text[i + 1..].chars().next()
+        {
+            out.push(c);
+            out.push(next);
+            i += 1 + next.len_utf8();
+            continue;
+        }
+        if c == '$' {
+            let double = text[i..].starts_with("$$");
+            match math {
+                Some("$$") if double => math = None,
+                Some("$") => math = None,
+                None if double => math = Some("$$"),
+                // `$` opens math before a character that is no space, as pandoc reads it
+                None if text[i + 1..].chars().next().is_some_and(|n| !n.is_whitespace()) => math = Some("$"),
+                _ => {}
+            }
+            let len = if double && math != Some("$") { 2 } else { 1 };
+            out.push_str(&text[i..i + len]);
+            i += len;
+            continue;
+        }
+        if c == '\n' && math == Some("$") {
+            // inline math ends with its line at the latest
+            math = None;
+        }
+        if c == '`' && math.is_none() {
             // inline code: up to the same run of backticks
             let run = text[i..].len() - text[i..].trim_start_matches('`').len();
             let after = i + run;
@@ -74,26 +125,35 @@ pub fn shown(text: &str, how: Shown) -> String {
             let body = &text[i + open.len()..i + open.len() + len];
             let at_line_start = line_start;
             let end = i + open.len() + len + close.len();
+            if math.is_some() && how == Shown::Marked {
+                in_math(&mut out, open, body);
+                i = end;
+                continue;
+            }
+            let place = (placed && how == Shown::Marked).then(|| {
+                last = (i, last.1 + text[last.0..i].encode_utf16().count());
+                last.1
+            });
             match (open, how) {
-                ("{++", Shown::Marked) => wrap(&mut out, body, "critic-ins", at_line_start),
+                ("{++", Shown::Marked) => wrap(&mut out, body, "critic-ins", at_line_start, place),
                 ("{++", Shown::Accepted) | ("{--", Shown::Original) | ("{==", Shown::Accepted | Shown::Original) => {
                     out.push_str(body)
                 }
-                ("{--", Shown::Marked) => wrap(&mut out, body, "critic-del", at_line_start),
+                ("{--", Shown::Marked) => wrap(&mut out, body, "critic-del", at_line_start, place),
                 ("{~~", _) => match body.split_once("~>") {
                     None => out.push_str(&text[i..end]),
                     Some((old, new)) => match how {
                         Shown::Marked => {
-                            wrap(&mut out, old, "critic-del", at_line_start);
-                            wrap(&mut out, new, "critic-ins", false);
+                            wrap(&mut out, old, "critic-del", at_line_start, place);
+                            wrap(&mut out, new, "critic-ins", false, place);
                         }
                         Shown::Accepted => out.push_str(new),
                         Shown::Original => out.push_str(old),
                     },
                 },
-                ("{==", Shown::Marked) => wrap(&mut out, body, "critic-mark", at_line_start),
+                ("{==", Shown::Marked) => wrap(&mut out, body, "critic-mark", at_line_start, place),
                 // a comment's `@` is no citation
-                ("{>>", Shown::Marked) => wrap(&mut out, &body.trim().replace('@', "\\@"), "critic-note", at_line_start),
+                ("{>>", Shown::Marked) => wrap(&mut out, &body.trim().replace('@', "\\@"), "critic-note", at_line_start, place),
                 _ => {}
             }
             i = end;
@@ -105,8 +165,29 @@ pub fn shown(text: &str, how: Shown) -> String {
     out
 }
 
-/// `body` in spans of `class`, one a line; `at_line_start`: its first line begins a line of the text.
-fn wrap(out: &mut String, body: &str, class: &str, at_line_start: bool) {
+/// A mark in math, drawn: its suggestion accepted, what it inserts underlined; a comment left out.
+fn in_math(out: &mut String, open: &str, body: &str) {
+    let underlined = |out: &mut String, t: &str| {
+        if !t.trim().is_empty() {
+            out.push_str("\\underline{");
+            out.push_str(t);
+            out.push('}');
+        }
+    };
+    match open {
+        "{++" => underlined(out, body),
+        "{~~" => match body.split_once("~>") {
+            Some((_, new)) => underlined(out, new),
+            None => out.push_str(body),
+        },
+        "{==" => out.push_str(body),
+        _ => {}
+    }
+}
+
+/// `body` in spans of `class`, one a line; `at_line_start`: its first line begins a line of the text; `place`:
+/// where its mark starts, said on each span.
+fn wrap(out: &mut String, body: &str, class: &str, at_line_start: bool, place: Option<usize>) {
     for (n, line) in body.split('\n').enumerate() {
         if n > 0 {
             out.push('\n');
@@ -116,7 +197,11 @@ fn wrap(out: &mut String, body: &str, class: &str, at_line_start: bool) {
         if !rest.trim().is_empty() {
             out.push_str("<span class=\"");
             out.push_str(class);
-            out.push_str("\">");
+            out.push('"');
+            if let Some(at) = place {
+                out.push_str(&format!(" data-critic=\"{at}\""));
+            }
+            out.push('>');
             out.push_str(rest);
             out.push_str("</span>");
         } else {
@@ -166,6 +251,24 @@ mod tests {
     }
 
     #[test]
+    fn spans_say_where_their_mark_starts() {
+        // in UTF-16 units: the emoji is two
+        let t = "😀 {++a++} `{++x++}` {~~b~>c~~}{>>n<<}";
+        assert_eq!(
+            shown_placed(t, Shown::Marked),
+            "😀 <span class=\"critic-ins\" data-critic=\"3\">a</span> `{++x++}` <span class=\"critic-del\" data-critic=\"21\">b</span>\
+             <span class=\"critic-ins\" data-critic=\"21\">c</span><span class=\"critic-note\" data-critic=\"31\">n</span>"
+        );
+        assert_eq!(shown_placed(t, Shown::Accepted), shown(t, Shown::Accepted));
+    }
+
+    #[test]
+    fn suggestions_found_outside_code() {
+        assert!(has_suggestions("a {++b++}") && has_suggestions("a {--b--}") && has_suggestions("{~~a~>b~~}"));
+        assert!(!has_suggestions("`{++b++}` {==c==}{>>note<<} {++open") && !has_suggestions("```\n{--y--}\n```"));
+    }
+
+    #[test]
     fn accepted_and_original() {
         let t = "A {++new ++}text {--gone --}{~~a~>b~~} {==hi==}{>>note<<}.";
         assert_eq!(shown(t, Shown::Accepted), "A new text b hi.");
@@ -183,6 +286,16 @@ mod tests {
         );
         // mid-line, a `#` is text
         assert_eq!(shown("a {++# b++}", Shown::Marked), "a <span class=\"critic-ins\"># b</span>");
+    }
+
+    #[test]
+    fn marks_in_math_accepted_and_underlined() {
+        let t = "$$\na = {~~b~>c~~} + {++d++}{--e--}{>>why<<}\n$$ and $x{++y++}$ cost \\$5 {++z++}";
+        assert_eq!(
+            shown(t, Shown::Marked),
+            "$$\na = \\underline{c} + \\underline{d}\n$$ and $x\\underline{y}$ cost \\$5 <span class=\"critic-ins\">z</span>"
+        );
+        assert_eq!(shown(t, Shown::Accepted), "$$\na = c + d\n$$ and $xy$ cost \\$5 z");
     }
 
     #[test]

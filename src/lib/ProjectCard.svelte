@@ -32,7 +32,7 @@
   let build = $state("");
   let engine = $state<"texmark" | "quarto">("texmark");
   /** where the suggestions and comments are kept */
-  let reviewStore = $state<"notes" | "in-file">("notes");
+  let reviewStore = $state<"" | "notes" | "in-file">("");
   /** a paper or a folder of notes; the notes app that keeps the folder, if one does (it makes notes the choice) */
   let kind = $state<"paper" | "notes">("paper");
   let keptBy = $state<string | null>(null);
@@ -95,7 +95,7 @@
       colour = m.colour ?? "none";
       build = m.build ?? "";
       engine = m.engine ?? "texmark";
-      reviewStore = m.review ?? "notes";
+      reviewStore = m.review ?? "";
       library = m.library ?? "";
       notesFile = m.notes ?? "";
       keptBy = await invoke<string | null>("kept_by", { root }).catch(() => null);
@@ -139,7 +139,7 @@
       // texmark and none set: unset still
       engine: was.engine === null && engine === "texmark" ? null : engine,
       // notes and none set: unset still
-      review: was.review === null && reviewStore === "notes" ? null : reviewStore,
+      review: reviewStore || null,
       library: blank(library),
       notes: blank(notesFile),
       profile: was.profile,
@@ -261,12 +261,13 @@
         <label for="project-review">Suggestions</label>
         <div class="row">
           <select id="project-review" bind:value={reviewStore}>
+            <option value="">In review notes, or in a text with marks</option>
             <option value="notes">In review notes</option>
             <option value="in-file">In the text (CriticMarkup)</option>
           </select>
           <span class="hint">
-            {reviewStore === "notes" ? "beside the documents, with authors, dates and replies" : "as {++ ++} {-- --} {~~ ~> ~~} marks, which texmark shows in the PDF"}
-            {#if card && (card.manifest.review ?? "notes") !== reviewStore}
+            {reviewStore === "" ? "beside the documents; in the text of a document that has CriticMarkup suggestions already" : reviewStore === "notes" ? "beside the documents, with authors, dates and replies" : "as {++ ++} {-- --} {~~ ~> ~~} marks, which texmark shows in the PDF"}
+            {#if card && reviewStore && (card.manifest.review ?? "") !== reviewStore}
               — suggestions made so far stay where they are: File ▸ Exchange ▸ {reviewStore === "in-file" ? "Export as CriticMarkup… writes the review's notes as marks" : "Import Review… reads marks into the review's notes"}
             {/if}
           </span>

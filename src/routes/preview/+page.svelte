@@ -12,12 +12,15 @@
   import Preview from "$lib/Preview.svelte";
   import "$lib/theme.css";
   import { printHtml } from "$lib/print";
+  import { withImages } from "$lib/previewImages";
 
   /** the page of the text this previews */
   const of = new URLSearchParams(location.search).get("of") ?? "";
 
   let path = $state<string | null | undefined>(undefined);
   let html = $state("");
+  /** the previews received, counted: the latest is the one shown */
+  let got_html = 0;
   let error = $state("");
   let block = $state(0);
   let preview = $state<Preview>();
@@ -52,14 +55,26 @@
   onMount(() => {
     const got = new Promise<void>((done) => {
       const unlisten = [
-        listen<{ html: string; error: string; block: number; slides?: Slides }>("preview-html", (e) => {
-          ({ html, error, block } = e.payload);
-          slides = e.payload.slides ?? null;
-          done();
+        // the block being typed, as typed (the text's page: `quickPreview`)
+        listen<{ index: number; alone: string; now: string }>("preview-quick", (e) => {
+          const { index, alone, now } = e.payload;
+          void Promise.all([withImages(alone), withImages(now)]).then(([a, n]) => preview?.quick(index, a, n));
+        }),
+        listen<{ html: string; error: string; block: number; slides?: Slides; hold?: number | null }>("preview-html", (e) => {
+          const turn = ++got_html;
+          // its images by their URLs, asked once each by this page
+          void withImages(e.payload.html).then((shown) => {
+            if (turn !== got_html) return;
+            ({ error, block } = e.payload);
+            preview?.hold(e.payload.hold ?? null);
+            html = shown;
+            slides = e.payload.slides ?? null;
+            done();
+          });
         }),
         listen<number>("preview-block", (e) => (block = e.payload)),
         listen<{ headings: Heading[]; here: number }>("preview-outline", (e) => ({ headings, here } = e.payload)),
-        listen("preview-flash", () => queueMicrotask(() => preview?.flash())),
+        listen<{ word: string; before: string[]; after: string[] } | null>("preview-flash", (e) => queueMicrotask(() => preview?.flash(e.payload))),
         // View ▸ Show Preview (⇧⌘P) with the preview in front: back to its text, as a toggle
         listen("preview", () => void invoke("bring_tab", { page: of })),
         // File ▸ Print…: the preview as it shows

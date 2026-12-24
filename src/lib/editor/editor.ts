@@ -46,7 +46,7 @@ const style = HighlightStyle.define([
   { tag: tags.processingInstruction, color: "var(--muted)", fontWeight: "400" },
   { tag: tags.emphasis, fontStyle: "italic" },
   { tag: tags.strong, fontWeight: "650" },
-  { tag: tags.quote, color: "var(--md-quote)", fontStyle: "italic" },
+  { tag: tags.quote, color: "var(--md-quote)", fontStyle: "var(--md-quote-style, italic)" },
   { tag: tags.link, color: "var(--accent)" },
   { tag: tags.url, color: "var(--muted)" },
   { tag: tags.monospace, fontFamily: "ui-monospace, Menlo, monospace", fontSize: "0.92em" },
@@ -91,7 +91,7 @@ const theme = (mono: boolean) =>
     },
     ".cm-content": { lineHeight: mono ? "1.5" : "1.6", padding: "10px 0 40px", caretColor: "var(--accent)" },
     ".cm-line": { padding: "0 18px" },
-    ".cm-cursor": { borderLeftColor: "var(--accent)", borderLeftWidth: "1.5px" },
+    ".cm-cursor": { borderLeftColor: "var(--accent)", borderLeftWidth: "2px" },
     "&.cm-focused .cm-selectionBackground, .cm-selectionBackground": { background: "var(--selection)" },
     ".cm-placeholder": { color: "var(--muted)" },
     // every tooltip of the editor (hover, problems, completion) in the page's colours, light or dark: CodeMirror's
@@ -382,7 +382,8 @@ const columnDrag = ViewPlugin.fromClass(
      *  where they are not drawn. */
     measure() {
       const scroller = this.view.scrollDOM;
-      const em = parseFloat(getComputedStyle(this.view.contentDOM).fontSize) || 16;
+      // the editor's em, which `--column` is in (Live Preview's text is larger)
+      const em = parseFloat(getComputedStyle(this.view.dom).fontSize) || 16;
       const room = 24;
       const style = getComputedStyle(this.view.dom);
       // the line numbers' room (`--aside`, with them only), in em

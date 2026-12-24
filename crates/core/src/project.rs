@@ -15,6 +15,8 @@ use serde::{Deserialize, Deserializer, Serialize};
 use toml_edit::{Array, DocumentMut, Item, value};
 
 use crate::colour::Colour;
+use crate::review::critic::view::has_suggestions;
+use crate::review::{Review, State};
 
 /// The file of a project, in its folder.
 pub const MANIFEST: &str = "write.toml";
@@ -79,10 +81,10 @@ impl Engine {
 /// Where a project's suggestions and comments are kept: in the review's own files beside the documents (notes, the
 /// default: `.papers-write/review/`, with authors, times, threads and rounds), or in the text itself as CriticMarkup
 /// (`{++ ++}`, `{-- --}`, `{~~ ~> ~~}`, `{== ==}{>> <<}`), which texmark and other tools read.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// A project that says neither: [`review_store_of`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ReviewStore {
-    #[default]
     Notes,
     InFile,
 }
@@ -96,13 +98,22 @@ impl ReviewStore {
     }
 }
 
-/// Where the suggestions and comments of `document` are kept: what its project's `write.toml` says (`review`), else
-/// in notes.
-pub fn review_store_of(document: &Path) -> ReviewStore {
-    match Project::of(document) {
-        Ok(Some(project)) => project.manifest.review.unwrap_or_default(),
-        _ => ReviewStore::Notes,
+/// Where the project of `document` says its suggestions and comments are kept (`review` of its `write.toml`), if it does.
+pub fn review_store_chosen(document: &Path) -> Option<ReviewStore> {
+    Project::of(document).ok().flatten().and_then(|project| project.manifest.review)
+}
+
+/// Where the suggestions and comments of `document`, whose text is `text`, are kept: what its project says; else in
+/// the text when it is Markdown that has suggestions as CriticMarkup, unless its review has open items; else in notes.
+pub fn review_store_of(document: &Path, text: &str) -> ReviewStore {
+    if let Some(chosen) = review_store_chosen(document) {
+        return chosen;
     }
+    if !crate::files::is_markdown(document) || !has_suggestions(text) {
+        return ReviewStore::Notes;
+    }
+    let open = Review::load(document).is_ok_and(|r| r.items(text).iter().any(|i| i.state == State::Open));
+    if open { ReviewStore::Notes } else { ReviewStore::InFile }
 }
 
 /// What a project is: a paper (or a book, a report: documents built into a PDF; the default), or a folder of notes
@@ -707,10 +718,10 @@ mod tests {
         assert_eq!(Project::read(&root).unwrap().manifest.engine, Some(Engine::Quarto));
         assert_eq!(engine_of(&root.join("paper.md")), Engine::Quarto);
         // where the review is kept, written and read
-        assert_eq!(review_store_of(&root.join("paper.md")), ReviewStore::Notes);
+        assert_eq!(review_store_chosen(&root.join("paper.md")), None);
         project_again.set(&Manifest { review: Some(ReviewStore::InFile), ..project_again.manifest.clone() }).unwrap();
         assert!(fs::read_to_string(root.join(MANIFEST)).unwrap().contains("review = \"in-file\""));
-        assert_eq!(review_store_of(&root.join("paper.md")), ReviewStore::InFile);
+        assert_eq!(review_store_chosen(&root.join("paper.md")), Some(ReviewStore::InFile));
         // a key unset is taken out
         project_again.set(&Manifest { build: None, colour: None, engine: None, ..project_again.manifest.clone() }).unwrap();
         let text = fs::read_to_string(root.join(MANIFEST)).unwrap();
@@ -801,5 +812,35 @@ mod tests {
         let project = Project::read(&root).unwrap();
         assert!(project.shows_build() && !project.shows_review());
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn where_a_review_is_kept_when_the_project_does_not_say() {
+        use crate::review::{Decision, NewRecord, Person};
+        let dir = std::env::temp_dir().join(format!("pw-store-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let doc = |name: &str, text: &str| {
+            fs::write(dir.join(name), text).unwrap();
+            dir.join(name)
+        };
+        let (plain, marked) = ("One line.\n", "One {++long++} line.\n");
+        let paper = doc("paper.md", plain);
+        assert_eq!(review_store_of(&paper, plain), ReviewStore::Notes);
+        assert_eq!(review_store_of(&paper, marked), ReviewStore::InFile);
+        assert_eq!(review_store_of(&doc("paper.qmd", marked), marked), ReviewStore::InFile);
+        assert_eq!(review_store_of(&doc("paper.tex", marked), marked), ReviewStore::Notes);
+        // a review with an open suggestion: in notes, marks or not; once decided, the marks say
+        let me = Person::new("Jane Doe", "");
+        let id = Review::add(&paper, &me, plain, NewRecord::suggestion(0, 3, "A")).unwrap().id;
+        assert_eq!(review_store_of(&paper, plain), ReviewStore::Notes);
+        assert_eq!(review_store_of(&paper, marked), ReviewStore::Notes);
+        Review::decide(&paper, &me, &id, Decision::Withdrawn).unwrap();
+        assert_eq!(review_store_of(&paper, plain), ReviewStore::Notes);
+        assert_eq!(review_store_of(&paper, marked), ReviewStore::InFile);
+        // what the project says, whatever the text
+        fs::write(dir.join(MANIFEST), "review = \"notes\"\n").unwrap();
+        assert_eq!(review_store_of(&paper, marked), ReviewStore::Notes);
+        fs::remove_dir_all(&dir).unwrap();
     }
 }

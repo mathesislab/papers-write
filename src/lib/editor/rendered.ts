@@ -325,13 +325,28 @@ function caretIn(root: ShadowRoot, x: number, y: number): { node: Node; offset: 
   return null;
 }
 
-/** Whether the pointer is on a scroll bar of one of the elements it is over (`path`: the event's composed path). */
+/** The room at the edge of a box where a scroll bar drawn over its content takes the pointer (px): 20 measured in
+ *  WebKitGTK 2.52. */
+const OVERLAY_BAR = 21;
+
+/** Whether the pointer is on a scroll bar of one of the elements it is over (`path`: the event's composed path). A bar
+ *  with its own room is past the element's client box. One drawn over the content (WebKitGTK, macOS) takes no room:
+ *  the pointer is then near the edge, and the event's target is the element that scrolls, not the text in it. */
 function onScrollbar(path: EventTarget[], x: number, y: number): boolean {
   for (const t of path) {
     if (!(t instanceof Element) || t.classList.contains("cm-content")) break;
+    const style = getComputedStyle(t);
+    const scrolls = (overflow: string) => overflow === "auto" || overflow === "scroll";
     const r = t.getBoundingClientRect();
-    if (t.scrollWidth > t.clientWidth && y > r.top + t.clientTop + t.clientHeight) return true;
-    if (t.scrollHeight > t.clientHeight && x > r.left + t.clientLeft + t.clientWidth) return true;
+    const over = t === path[0] ? OVERLAY_BAR : 0;
+    if (scrolls(style.overflowX) && t.scrollWidth > t.clientWidth) {
+      const foot = r.top + t.clientTop + t.clientHeight;
+      if (y > foot - over) return true;
+    }
+    if (scrolls(style.overflowY) && t.scrollHeight > t.clientHeight) {
+      const side = r.left + t.clientLeft + t.clientWidth;
+      if (x > side - over) return true;
+    }
   }
   return false;
 }

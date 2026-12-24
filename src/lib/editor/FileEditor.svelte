@@ -31,7 +31,7 @@
   // the suggestions and comments are drawn over the text and typing in suggest mode makes the user's suggestions.
 
   import { indentLess, indentMore, redo as stepForward, undo as stepBack } from "@codemirror/commands";
-  import { timed } from "$lib/held";
+  import { timed } from "../held";
   import { Compartment, Prec, type Extension } from "@codemirror/state";
   import { Decoration, EditorView, keymap } from "@codemirror/view";
   import { StateEffect, StateField } from "@codemirror/state";

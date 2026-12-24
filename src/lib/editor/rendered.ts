@@ -118,15 +118,24 @@ class BlockWidget extends WidgetType {
 
 type Kept = { blocks: RenderedBlock[]; tail: string };
 
-/** The blocks given, moved with the text; those a change touched taken out (shown as typed). */
+/** The HTML of blocks a transaction changes, as they are after it, by where they start before it: these stay drawn. */
+export const redrawn = StateEffect.define<ReadonlyMap<number, string>>();
+
+/** The blocks given, moved with the text; those a change touched taken out (shown as typed), unless redrawn. */
 const kept = StateField.define<Kept | null>({
   create: () => null,
   update(value, tr) {
     for (const e of tr.effects) if (e.is(setRendered)) value = e.value;
     if (!value || !tr.docChanged) return value;
     const blocks: RenderedBlock[] = [];
+    const again = tr.effects.find((e) => e.is(redrawn))?.value as ReadonlyMap<number, string> | undefined;
     for (const b of value.blocks) {
-      if (tr.changes.touchesRange(b.from, b.to)) continue;
+      if (tr.changes.touchesRange(b.from, b.to)) {
+        const html = again?.get(b.from);
+        // what is put in at its ends is the block's
+        if (html !== undefined) blocks.push({ from: tr.changes.mapPos(b.from, -1), to: tr.changes.mapPos(b.to, 1), html });
+        continue;
+      }
       blocks.push({
         from: tr.changes.mapPos(b.from),
         to: tr.changes.mapPos(b.to),
@@ -143,6 +152,27 @@ function selectedLines(state: EditorState) {
     from: state.doc.lineAt(r.from).from,
     to: state.doc.lineAt(r.to).to,
   }));
+}
+
+/** The blocks of the text that have their HTML. */
+export const renderedBlocks = (state: EditorState): readonly RenderedBlock[] => state.field(kept, false)?.blocks ?? [];
+
+/** The block drawn (not shown as typed) that `pos` is in, if any. */
+export function drawnAt(state: EditorState, pos: number): RenderedBlock | null {
+  const block = renderedBlocks(state).find((b) => b.from <= pos && pos <= b.to);
+  return block && !selectedLines(state).some((l) => l.from <= block.to && l.to >= block.from) ? block : null;
+}
+
+/** The drawn part of a CriticMarkup mark that a mouse event is on, and where that mark (or note) starts in the text:
+ *  its block's HTML says it from the block's start (`data-critic`). */
+export function criticUnder(view: EditorView, e: MouseEvent): { span: Element; at: number } | null {
+  const path = e.composedPath();
+  const span = path.find((t): t is Element => t instanceof Element && t.hasAttribute("data-critic"));
+  const dom = path.find((t): t is HTMLElement => t instanceof HTMLElement && t.classList.contains("cm-rendered"));
+  if (!span || !dom || !view.contentDOM.contains(dom) || dom.classList.contains("cm-rendered-tail")) return null;
+  const line = view.posAtDOM(dom);
+  const block = renderedBlocks(view.state).find((b) => view.state.doc.lineAt(b.from).from === line);
+  return block ? { span, at: block.from + Number(span.getAttribute("data-critic")) } : null;
 }
 
 function decorations(state: EditorState, css: string): DecorationSet {

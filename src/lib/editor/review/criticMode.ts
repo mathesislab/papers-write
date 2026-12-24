@@ -1,11 +1,13 @@
 // The review kept in the text itself (CriticMarkup, critic.ts) in the editor: the marks drawn in their author's colour
 // (the delimiters and notes dimmed), a tooltip on each with Accept and Reject (Resolve for a comment), and suggest mode
 // writing what is typed as marks. The text is the file's, marks and all: accepting or rejecting is an edit of it,
-// undone as any.
+// undone as any. In the blocks Live Preview draws, the tooltip is criticRendered.ts's.
 
 import { EditorState, RangeSetBuilder, StateField, type Extension, type Transaction, type TransactionSpec } from "@codemirror/state";
 import { Decoration, EditorView, hoverTooltip, type DecorationSet, type Tooltip } from "@codemirror/view";
 import { acceptMark, marksAt, parseCritic, rejectMark, suggestIn, type Mark, type Typed } from "./critic.ts";
+import { drawnAt } from "../rendered.ts";
+import { keepDrawn, mainEnd, renderedTooltip } from "./criticRendered.ts";
 import { modeField, suggesting } from "./mode.ts";
 import { colourOf, theme } from "./overlay.ts";
 
@@ -17,12 +19,6 @@ export const marksField = StateField.define<Mark[]>({
 
 /** The marks of the editor's text. */
 export const criticMarks = (state: EditorState): Mark[] => state.field(marksField, false) ?? [];
-
-/** Where a mark's own part ends, before its note. */
-function mainEnd(m: Mark): number {
-  const last = m.new ?? m.old;
-  return last ? last.to + 3 : m.from;
-}
 
 const deco = (cls: string) => Decoration.mark({ class: cls });
 
@@ -70,7 +66,7 @@ const drawn = StateField.define<DecorationSet>({
 export function decideMark(view: EditorView, mark: Mark, accept: boolean) {
   const text = view.state.doc.toString();
   const change = accept ? acceptMark(text, mark) : rejectMark(text, mark);
-  view.dispatch({ changes: change, userEvent: accept ? "review.accept" : "review.reject" });
+  view.dispatch({ changes: change, effects: keepDrawn(view.state, [mark], [change], accept), userEvent: accept ? "review.accept" : "review.reject" });
 }
 
 /** Every mark accepted or rejected (Accept All, Reject All), as one edit. False when there is none. */
@@ -78,7 +74,8 @@ export function decideAll(view: EditorView, accept: boolean): boolean {
   const text = view.state.doc.toString();
   const marks = criticMarks(view.state);
   if (!marks.length) return false;
-  view.dispatch({ changes: marks.map((m) => (accept ? acceptMark(text, m) : rejectMark(text, m))), userEvent: accept ? "review.accept" : "review.reject" });
+  const changes = marks.map((m) => (accept ? acceptMark(text, m) : rejectMark(text, m)));
+  view.dispatch({ changes, effects: keepDrawn(view.state, marks, changes, accept), userEvent: accept ? "review.accept" : "review.reject" });
   return true;
 }
 
@@ -130,6 +127,8 @@ function tipOf(view: EditorView, marks: Mark[]): HTMLElement {
 
 const tooltip = hoverTooltip(
   (view, pos): Tooltip | null => {
+    // in a block Live Preview draws, `pos` is the block's start: its marks have their own (criticRendered.ts)
+    if (drawnAt(view.state, pos)) return null;
     const marks = marksAt(criticMarks(view.state), pos);
     if (!marks.length) return null;
     return {
@@ -178,5 +177,5 @@ const criticTheme = EditorView.baseTheme({
 /** The review in the text: the marks drawn, their tooltips, suggest mode writing marks with `initials` (empty: none)
  *  after each new one. */
 export function criticReview(initials: () => string): Extension {
-  return [modeField, marksField, drawn, tooltip, filter(initials), theme, criticTheme];
+  return [modeField, marksField, drawn, tooltip, renderedTooltip(criticMarks, tipOf), filter(initials), theme, criticTheme];
 }

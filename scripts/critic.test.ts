@@ -150,3 +150,23 @@ test("in the editor: suggest mode's marks are undone as any edit", async () => {
   undo({ state, dispatch: (tr) => (state = tr.state) });
   assert.equal(state.doc.toString(), "the line");
 });
+
+test("in a block Live Preview draws: what becomes of each mark's text once one is decided", async () => {
+  const { fate } = await import("../src/lib/editor/review/criticRendered.ts");
+  // a block at 10, the marks at 0, 12 and 24 of it
+  const text = "0123456789{++abc++} x {~~d~>ef~~}{>>@MP<<} {--g--}";
+  const marks = parseCritic(text);
+  assert.deepEqual(marks.map((m) => m.from - 10), [0, 12, 33]);
+  const second = [marks[1]];
+  const accepted = [acceptMark(text, marks[1])];
+  assert.equal(fate(0, "critic-ins", 10, second, accepted, true), 0);
+  assert.equal(fate(12, "critic-del", 10, second, accepted, true), "gone");
+  assert.equal(fate(12, "critic-ins", 10, second, accepted, true), "plain");
+  // its note, told by its own start
+  assert.equal(fate(23, "critic-note", 10, second, accepted, true), "gone");
+  // the next mark: where the text after has it
+  const after = text.slice(0, accepted[0].from) + accepted[0].insert + text.slice(accepted[0].to);
+  assert.equal(fate(33, "critic-del", 10, second, accepted, true), parseCritic(after)[1].from - 10);
+  assert.equal(fate(12, "critic-del", 10, second, [rejectMark(text, marks[1])], false), "plain");
+  assert.equal(fate(12, "critic-ins", 10, second, [rejectMark(text, marks[1])], false), "gone");
+});

@@ -202,7 +202,7 @@
   const session = new ReviewSession({ text: () => current(), editor: () => editor, say: (what) => say(what), log: (e) => log.push(e), colours: (m) => setColours(withOwn(m)) });
   /** the review panel at the right: shown (the preview is not while it is) */
   let panel = $state(false);
-  /** where the document's suggestions are kept, as its project says: the review's notes, or the text (CriticMarkup) */
+  /** where the document's suggestions are kept (`askStore`): the review's notes, or the text (CriticMarkup) */
   let store = $state<"notes" | "in-file">("notes");
   const inText = $derived(store === "in-file");
   /** the CriticMarkup marks of the text (in-file) */
@@ -215,10 +215,26 @@
   /** the user's initials, after the marks they write (Settings ▸ Review) */
   let initials = $state("");
 
-  /** Where the suggestions are kept, asked again (the document read, its project changed). */
-  async function askStore() {
-    store = await invoke<"notes" | "in-file">("review_store").catch(() => "notes" as const);
+  /** Where the suggestions are kept, asked again (the document read, its project changed): the file's text and review
+   *  say when its project does not; `text`: the text as typed. */
+  async function askStore(text?: string) {
+    const of = path;
+    const now = await invoke<"notes" | "in-file">("review_store", { text: text ?? null }).catch(() => "notes" as const);
+    if (of === path) store = now;
   }
+  /** Asked again when what was kept in one place comes in the other: marks in the text (written by a tool, pasted), or
+   *  open notes (a review received or imported). Not when the last mark is accepted: the place stays. */
+  let storeTimer: ReturnType<typeof setTimeout> | undefined;
+  function storeAgain() {
+    clearTimeout(storeTimer);
+    storeTimer = setTimeout(() => {
+      const text = current();
+      if (store === "notes" ? /\{(\+\+|--|~~)/.test(text) : session.items.some((i) => i.state === "open")) void askStore(text);
+    }, 500);
+  }
+  $effect(() => {
+    if (session.items.length) untrack(storeAgain);
+  });
   /** the comment being written: the selection it is on and where the box goes */
   let commenting = $state<{ from: number; to: number; x: number; y: number } | null>(null);
   const markdown = $derived(!path || /\.(md|markdown|qmd|txt)$/i.test(path));
@@ -346,6 +362,7 @@
     if (previewing || previewTab || rendering) later();
     if (previewing || previewTab) void quickPreview();
     session.reload(500);
+    storeAgain();
     // the file is written half a second after the typing stops
     gitbar?.refresh(1500);
     if (!path && blank !== !text.trim()) invoke("set_blank", { blank: (blank = !text.trim()) });
@@ -461,7 +478,10 @@
       const made = await waited("preview", invoke<{ html: string; error: string | null; ms: number }>("preview", { text }), (m) => `(pandoc ${m.ms} ms, ${m.html.length} chars)`);
       wholeTook = performance.now() - asked;
       // its images by their URLs (asked once each): the HTML as made is what the preview's tab is sent
-      const shown = await withImages(made.html);
+      const placed = await withImages(made.html);
+      // where the marks of CriticMarkup are is for Live Preview alone
+      const plain = (html: string) => html.replaceAll(/ data-critic="\d+"/g, "");
+      const shown = plain(placed);
       // a later run has given its own meanwhile
       if (turn !== refreshed) return;
       // letters typed since this text was sent: the block they are in, shown as typed already, is kept
@@ -469,10 +489,10 @@
       const typing = view && sentDoc && view.state.doc !== sentDoc ? quickAt(view, sentBlocks?.length ?? -1) : null;
       holding = typing?.index ?? null;
       previewPane?.hold(holding);
-      [html, madeHtml, said] = [shown, made.html, made.error ?? ""];
+      [html, madeHtml, said] = [shown, plain(made.html), made.error ?? ""];
       whole = sentBlocks ? { text, blocks: sentBlocks, alone: new Map() } : null;
       if (typing) void quickPreview();
-      timed("live preview given", () => giveRendered(sent, shown));
+      timed("live preview given", () => giveRendered(sent, placed, sent === text));
       deck = markdown ? slideCount(current()) : null;
       void sendPreview();
     } catch (e) {
@@ -482,8 +502,9 @@
 
   /** The HTML of a run of the preview, given to the editor block by block (paired by their words, `pairBlocks`: the
    *  editor and pandoc may cut the text differently), when the text is still the one it was made of; a block not
-   *  paired shown as typed; the references and footnotes at the end drawn after the text. */
-  function giveRendered(sent: string | undefined, made: string) {
+   *  paired shown as typed; the references and footnotes at the end drawn after the text. `same`: it was made of the editor's very text, and where it says
+   *  the marks of CriticMarkup are holds there. */
+  function giveRendered(sent: string | undefined, made: string, same: boolean) {
     const view = editor?.view();
     if (!rendering || !view || sent === undefined || view.state.doc.toString() !== sent) return;
     const tree = ensureSyntaxTree(view.state, view.state.doc.length, 50);
@@ -501,7 +522,14 @@
     );
     const given = blocks.flatMap((b, i) => {
       const at = pairs[i];
-      return at === null ? [] : [{ from: b.from, to: b.to, html: elements[at].outerHTML }];
+      if (at === null) return [];
+      // the marks from the start of their block: its HTML is the same wherever it moves
+      for (const span of elements[at].querySelectorAll("[data-critic]")) {
+        const mark = Number(span.getAttribute("data-critic"));
+        if (same && mark >= b.from && mark < b.to) span.setAttribute("data-critic", String(mark - b.from));
+        else span.removeAttribute("data-critic");
+      }
+      return [{ from: b.from, to: b.to, html: elements[at].outerHTML }];
     });
     // what the preview does not show (a comment, the front matter): a word in its place, a click shows it as typed
     for (const h of hidden) given.push({ from: h.from, to: h.to, html: `<p class="pw-hidden">${h.kind}</p>` });
@@ -1775,6 +1803,19 @@
     await note(`shown: ${roots.length} rendered parts, the typed sentence ${body ? (typedShown ? "in the preview" : "NOT in the preview") : "(no frame)"}, ${images.length} images, ${images.filter((i) => i.naturalWidth > 0).length} drawn, ${images.filter((i) => (i.getAttribute("src") ?? "").startsWith("pw-image:")).length} left unnamed`);
     const colour = (c: string) => { const e = view.dom.querySelector(c); return e ? getComputedStyle(e).color : "none"; };
     await note(`suggestions in the text: inserted ${colour(".cm-review-ins")}, deleted ${colour(".cm-review-del")}, note ${colour(".cm-critic-note")}; cursor ${getComputedStyle(view.dom.querySelector(".cm-cursor") ?? view.dom).borderLeftWidth}`);
+    // the mouse on each mark drawn in Live Preview: its tooltip, and the text once the last is accepted
+    const drawnMarks = roots.flatMap((r) => [...r.querySelectorAll("[data-critic]")]);
+    let tips = 0;
+    for (const [i, m] of drawnMarks.entries()) {
+      const { left, top } = m.getBoundingClientRect();
+      m.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, composed: true, clientX: left + 2, clientY: top + 2 }));
+      await sleep(600);
+      const accept = [...view.dom.querySelectorAll<HTMLButtonElement>(".cm-review-tip button")].find((b) => b.textContent === "Accept" || b.textContent === "Resolve");
+      if (accept) tips++;
+      if (i === drawnMarks.length - 1) accept?.click();
+    }
+    await sleep(100);
+    await note(`marks drawn in Live Preview: ${drawnMarks.length}, with a tooltip ${tips}; kept in ${store}; the text's end: ${JSON.stringify(view.state.doc.toString().slice(-90))}`);
     await note("done");
   }
 
@@ -1793,7 +1834,7 @@
       listen("opened", ask),
       listen("save-and-close", saveAndClose),
       // the project's write.toml changed (Project Settings): the suggestions may be kept elsewhere now, or it is notes now
-      listen("projects-changed", () => (askStore(), void askNotes())),
+      listen("projects-changed", () => (askStore(editor?.view() ? current() : undefined), void askNotes())),
       listen("tools-changed", () => void askNotes()),
       // a draft of this file kept by another of its editors (the notes, beside another text): taken here too
       listen<string>("draft-changed", (e) => void (e.payload === path && editor?.draftChanged())),
@@ -1891,7 +1932,7 @@
     open={reviewer.open()}
     where={reviewer.where}
     {store}
-    onstore={(s) => invoke("set_review_store", { store: s }).then(askStore).catch((e) => say(String(e)))}
+    onstore={(s) => invoke("set_review_store", { store: s }).then(() => askStore()).catch((e) => say(String(e)))}
     colour={userColour}
     {panel}
     review={reviewTools}

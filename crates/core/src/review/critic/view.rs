@@ -30,6 +30,21 @@ const MARKS: [(&str, &str); 5] = [("{++", "++}"), ("{--", "--}"), ("{~~", "~~}")
 
 /// `text` with its CriticMarkup shown as `how` says.
 pub fn shown(text: &str, how: Shown) -> String {
+    draw(text, how, false)
+}
+
+/// `shown`, each span drawn saying which mark it is of: `data-critic`, where the mark starts in `text`, in UTF-16
+/// units (as the editor counts). For Live Preview, where a mark is accepted or rejected from its span.
+pub fn shown_placed(text: &str, how: Shown) -> String {
+    draw(text, how, true)
+}
+
+/// Whether `text` has suggestions as CriticMarkup: an insertion, a deletion or a replacement, not in code.
+pub fn has_suggestions(text: &str) -> bool {
+    ["{++", "{--", "{~~"].iter().any(|m| text.contains(m)) && shown(text, Shown::Accepted) != shown(text, Shown::Original)
+}
+
+fn draw(text: &str, how: Shown, placed: bool) -> String {
     if !text.contains('{') {
         return text.to_string();
     }
@@ -37,6 +52,8 @@ pub fn shown(text: &str, how: Shown) -> String {
     let mut fence: Option<String> = None;
     // in math: `$` or `$$`, the mark that ends it
     let mut math: Option<&str> = None;
+    // the last mark's start, in bytes and in UTF-16 units: counted on from it
+    let mut last = (0, 0);
     let mut i = 0;
     while i < text.len() {
         let line_start = i == 0 || text.as_bytes()[i - 1] == b'\n';
@@ -113,26 +130,30 @@ pub fn shown(text: &str, how: Shown) -> String {
                 i = end;
                 continue;
             }
+            let place = (placed && how == Shown::Marked).then(|| {
+                last = (i, last.1 + text[last.0..i].encode_utf16().count());
+                last.1
+            });
             match (open, how) {
-                ("{++", Shown::Marked) => wrap(&mut out, body, "critic-ins", at_line_start),
+                ("{++", Shown::Marked) => wrap(&mut out, body, "critic-ins", at_line_start, place),
                 ("{++", Shown::Accepted) | ("{--", Shown::Original) | ("{==", Shown::Accepted | Shown::Original) => {
                     out.push_str(body)
                 }
-                ("{--", Shown::Marked) => wrap(&mut out, body, "critic-del", at_line_start),
+                ("{--", Shown::Marked) => wrap(&mut out, body, "critic-del", at_line_start, place),
                 ("{~~", _) => match body.split_once("~>") {
                     None => out.push_str(&text[i..end]),
                     Some((old, new)) => match how {
                         Shown::Marked => {
-                            wrap(&mut out, old, "critic-del", at_line_start);
-                            wrap(&mut out, new, "critic-ins", false);
+                            wrap(&mut out, old, "critic-del", at_line_start, place);
+                            wrap(&mut out, new, "critic-ins", false, place);
                         }
                         Shown::Accepted => out.push_str(new),
                         Shown::Original => out.push_str(old),
                     },
                 },
-                ("{==", Shown::Marked) => wrap(&mut out, body, "critic-mark", at_line_start),
+                ("{==", Shown::Marked) => wrap(&mut out, body, "critic-mark", at_line_start, place),
                 // a comment's `@` is no citation
-                ("{>>", Shown::Marked) => wrap(&mut out, &body.trim().replace('@', "\\@"), "critic-note", at_line_start),
+                ("{>>", Shown::Marked) => wrap(&mut out, &body.trim().replace('@', "\\@"), "critic-note", at_line_start, place),
                 _ => {}
             }
             i = end;
@@ -164,8 +185,9 @@ fn in_math(out: &mut String, open: &str, body: &str) {
     }
 }
 
-/// `body` in spans of `class`, one a line; `at_line_start`: its first line begins a line of the text.
-fn wrap(out: &mut String, body: &str, class: &str, at_line_start: bool) {
+/// `body` in spans of `class`, one a line; `at_line_start`: its first line begins a line of the text; `place`:
+/// where its mark starts, said on each span.
+fn wrap(out: &mut String, body: &str, class: &str, at_line_start: bool, place: Option<usize>) {
     for (n, line) in body.split('\n').enumerate() {
         if n > 0 {
             out.push('\n');
@@ -175,7 +197,11 @@ fn wrap(out: &mut String, body: &str, class: &str, at_line_start: bool) {
         if !rest.trim().is_empty() {
             out.push_str("<span class=\"");
             out.push_str(class);
-            out.push_str("\">");
+            out.push('"');
+            if let Some(at) = place {
+                out.push_str(&format!(" data-critic=\"{at}\""));
+            }
+            out.push('>');
             out.push_str(rest);
             out.push_str("</span>");
         } else {
@@ -222,6 +248,24 @@ mod tests {
              <span class=\"critic-del\">a</span><span class=\"critic-ins\">b</span> \
              <span class=\"critic-mark\">hi</span><span class=\"critic-note\">\\@MP: why</span>."
         );
+    }
+
+    #[test]
+    fn spans_say_where_their_mark_starts() {
+        // in UTF-16 units: the emoji is two
+        let t = "😀 {++a++} `{++x++}` {~~b~>c~~}{>>n<<}";
+        assert_eq!(
+            shown_placed(t, Shown::Marked),
+            "😀 <span class=\"critic-ins\" data-critic=\"3\">a</span> `{++x++}` <span class=\"critic-del\" data-critic=\"21\">b</span>\
+             <span class=\"critic-ins\" data-critic=\"21\">c</span><span class=\"critic-note\" data-critic=\"31\">n</span>"
+        );
+        assert_eq!(shown_placed(t, Shown::Accepted), shown(t, Shown::Accepted));
+    }
+
+    #[test]
+    fn suggestions_found_outside_code() {
+        assert!(has_suggestions("a {++b++}") && has_suggestions("a {--b--}") && has_suggestions("{~~a~>b~~}"));
+        assert!(!has_suggestions("`{++b++}` {==c==}{>>note<<} {++open") && !has_suggestions("```\n{--y--}\n```"));
     }
 
     #[test]

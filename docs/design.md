@@ -230,7 +230,7 @@ build = "build"
 engine = "quarto"        # optional: texmark without; a .qmd is Quarto's
 library = "refs.bib"     # optional
 kind = "paper"           # or "notes" (a folder of notes)
-review = "notes"         # or "in-file": suggestions as CriticMarkup in the text
+review = "in-file"       # suggestions as CriticMarkup in the text; or "notes"; without: by document
 profile = "synopsis"     # the build profile a fresh checkout starts with
 ```
 
@@ -550,19 +550,26 @@ text both show; accepting one leaves the other outdated, to be dealt with.
 - The review folder is watched while a window shows its document; the page
   reloads the items (also after its own appends) 100 ms after the last change.
 
-### In the text, as CriticMarkup (an option)
+### In the text, as CriticMarkup
 
-A project may keep its suggestions in the text itself (`review = "in-file"`,
-chosen in Project Settings or the mode control's menu), for writers whose tools
-read CriticMarkup (texmark renders it with the LaTeX `changes` package). The
-review's notes stay the default; suggestions are not moved between the two
-(Export as CriticMarkup… and Import Review… do that).
+Suggestions are kept in the text itself or in the review's notes. A project
+says which with `review = "in-file"` or `"notes"` (Project Settings, or the
+mode control's menu). When it does not (`project::review_store_of`), they are in
+the notes, except for a Markdown or Quarto document whose text has suggestions
+as CriticMarkup already and whose review has no open items: that one's are in
+the text. texmark renders the marks with the LaTeX `changes` package.
+
+Suggestions are not moved between the two (Export as CriticMarkup… and Import
+Review… do that).
 
 - The marks are drawn as the notes' suggestions are, in their author's colour
   (`@XY` at the start of the note after a mark; Settings ▸ Review ▸ Initials
   adds it to the user's own).
 - Suggest mode writes what is typed as marks: an insertion, a replacement, a
   deletion that grows; typing inside a mark's new text edits it.
+- In Live Preview, a mark in a rendered block has the same tooltip, and the
+  block stays rendered when it is accepted or rejected: the preview's HTML
+  says where each mark starts in the text (`data-critic`).
 - Accept, Reject and Resolve are edits of the text, undone as any. The panel
   lists the marks; the Review menu acts on them as on the notes (one
   `Reviewer`: `reviewer.ts`); the views and Clean Up are the notes' only.

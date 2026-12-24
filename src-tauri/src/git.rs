@@ -468,13 +468,13 @@ fn as_suggestions(doc: &Path, start: &str, end: &str) -> Result<(String, Vec<Cha
 }
 
 /// `changes` (positions in `start`) put where the project of `doc` keeps its review, and the file set to `current`
-/// with them. In the review's notes (the default): written there with `start` as their base, and the file is
-/// `current`. In the text (`review = "in-file"`): the file is `current` with the changes as CriticMarkup, each mark
+/// with them (`project::review_store_of`). In the review's notes: written there with `start` as their base, and the
+/// file is `current`. In the text: the file is `current` with the changes as CriticMarkup, each mark
 /// signed by its author, made the way Export as CriticMarkup makes its marks (`exchange::marks_of`); a change that
 /// cannot be marked (outdated, or against a mark the text has) is listed in `left_out`, and with `whole` nothing is
 /// done and it is said, since the change would be lost.
 pub(crate) fn suggest(doc: &Path, start: &str, current: &str, changes: &[Change], whole: bool) -> Result<Added, String> {
-    let (text, added) = match write_core::project::review_store_of(doc) {
+    let (text, added) = match write_core::project::review_store_of(doc, current) {
         ReviewStore::Notes => (current.to_string(), history::add(doc, start, changes).map_err(|e| e.to_string())?),
         ReviewStore::InFile => {
             let name = doc.file_name().unwrap_or_default().to_string_lossy();
@@ -1064,7 +1064,7 @@ mod tests {
         std::fs::write(dir.join("write.toml"), "review = \"in-file\"\n").unwrap();
         sh(&dir, &["add", "write.toml"]);
         sh(&dir, &["commit", "-q", "-m", "In the text"]);
-        assert_eq!(write_core::project::review_store_of(&dir.join("paper.md")), ReviewStore::InFile);
+        assert_eq!(write_core::project::review_store_chosen(&dir.join("paper.md")), Some(ReviewStore::InFile));
         let doc = dir.join("paper.md");
         (dir, doc)
     }

@@ -303,8 +303,9 @@ pub fn render(text: &str, dir: &Path, root: Option<&Path>, saved: bool, bibs: &[
 #[allow(clippy::too_many_arguments)]
 fn render_with(text: &str, dir: &Path, root: Option<&Path>, saved: bool, bibs: &[PathBuf], labels: Option<&Path>, turn: Turn, filter: Option<&Path>) -> Result<Preview, String> {
     let start = Instant::now();
-    // the suggestions in the text itself marked, accepted or rejected, as the settings say
-    let text = &write_core::review::critic::view::shown(text, crate::settings::get().preview_changes);
+    // the suggestions in the text itself marked, accepted or rejected, as the settings say; what is drawn of a
+    // mark says where the mark is (`data-critic`), for Live Preview to accept or reject it
+    let text = &write_core::review::critic::view::shown_placed(text, crate::settings::get().preview_changes);
     let pandoc = pandoc()?;
     let mut citeproc = saved || text.contains("bibliography") || text.contains("references:");
     let mut filter = filter;
@@ -695,9 +696,9 @@ Unknown @fig:nope, and a range [@fig:loop; @fig:second].
         let p = render(text, &dir, None, false, &[], None, Turn { generation: &generation, mine: 1 }).unwrap();
         assert!(p.error.is_none(), "{:?}", p.error);
         let h = &p.html;
-        assert!(h.contains("<span class=\"critic-ins\">Added</span></h1>"), "{h}");
-        assert!(h.contains("<span class=\"critic-del\">old <em>one</em></span><span class=\"critic-ins\">new <strong>one</strong></span>"), "{h}");
-        assert!(h.contains("<span class=\"critic-note\">@MP</span>") && !h.contains("{"), "{h}");
+        assert!(h.contains("<span class=\"critic-ins\" data-critic=\"0\">Added</span></h1>"), "{h}");
+        assert!(h.contains("<span class=\"critic-del\" data-critic=\"20\">old <em>one</em></span><span class=\"critic-ins\" data-critic=\"20\">new <strong>one</strong></span>"), "{h}");
+        assert!(h.contains("<span class=\"critic-note\" data-critic=\"48\">@MP</span>") && !h.contains("{"), "{h}");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

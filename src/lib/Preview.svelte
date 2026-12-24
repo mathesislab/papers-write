@@ -13,6 +13,9 @@
   import { LogicalPosition } from "@tauri-apps/api/dpi";
   import { showPdfImages } from "$lib/pdfImage";
   import { keys } from "papers-write/editor";
+  // the page's colours and font, Live Preview's too
+  import PAPER from "$lib/paper.css?raw";
+  import PAGE from "$lib/preview.css?raw";
 
   let {
     html,
@@ -20,6 +23,7 @@
     block = 0,
     onsource,
     onblock,
+    onplace,
     onpdf,
     previous = null,
     next = null,
@@ -29,6 +33,9 @@
     inTab = false,
     panes,
     slides = null,
+    free = false,
+    onscrolledTo,
+    onloaded,
   }: {
     html: string;
     error?: string;
@@ -38,6 +45,9 @@
     /** a click in the preview (not a selection): the index of the top-level block clicked, for the text to scroll
      *  to it */
     onblock?: (index: number) => void;
+    /** a plain click: the word clicked, as `onsource` has it, and its height in the frame (a share of it), to be
+     *  shown in the text at that height, the preview not moved (in place of `onblock`) */
+    onplace?: (text: string, word: string, around: { before: string[]; after: string[] }, share: number) => void;
     /** Show in PDF, in the menu: the place clicked found in the text, then shown in the PDF (the block, the word) */
     onpdf?: (text: string, word: string, around: { before: string[]; after: string[] }) => void;
     /** the chapters before and after this one in its document (`chapter_neighbours`), linked at the top and the end */
@@ -56,6 +66,12 @@
     panes?: { mode: "side" | "tabs" | "auto"; onpanes: (mode: "side" | "tabs" | "auto") => void };
     /** the text a deck (slides.ts, `slideCount`): how its slides are counted, and the number of the first counted */
     slides?: { deck: "headings" | "rules"; first: number } | null;
+    /** scrolled by the page, with the text (`scrollToY`), not to `block` (but by Show in Preview) */
+    free?: boolean;
+    /** scrolled by hand: the top of what shows (px), told each frame */
+    onscrolledTo?: (top: number) => void;
+    /** a new page drawn in the frame */
+    onloaded?: () => void;
   } = $props();
 
   type Chapter = { path: string; title: string };
@@ -170,90 +186,33 @@
     chapterLinks();
   });
 
-  const SHEET = `
-    :root { color-scheme: light dark; --fg: #1d1d1f; --bg: #fdfdfd; --muted: #6e6e73; --rule: #888; --code: rgba(0,0,0,.05); --link: #2f6fde; --ins: #1a7f37; --del: #cf222e; }
-    @media (prefers-color-scheme: dark) { :root:not([data-theme=light]) { --fg: #e8e8ea; --bg: #1e1e20; --muted: #9a9aa0; --rule: #888; --code: rgba(255,255,255,.08); --link: #7ea6f5; --ins: #56d364; --del: #ff7b72; } }
-    :root[data-theme=dark] { color-scheme: dark; --fg: #e8e8ea; --bg: #1e1e20; --muted: #9a9aa0; --rule: #888; --code: rgba(255,255,255,.08); --link: #7ea6f5; --ins: #56d364; --del: #ff7b72; }
-    :root[data-theme=light] { color-scheme: light; }
-    html { background: var(--bg); }
-    body { box-sizing: border-box; max-width: 42em; margin: 0 auto; padding: 2em 1.5em 40vh; color: var(--fg);
-      font: 16px/1.55 "Iowan Old Style", "Palatino", "Charter", Georgia, serif; hyphens: auto; overflow-wrap: break-word; }
-    h1, h2, h3, h4 { line-height: 1.25; margin: 1.6em 0 .5em; }
-    h1 { font-size: 1.6em; } h2 { font-size: 1.3em; } h3 { font-size: 1.1em; } h4 { font-size: 1em; font-style: italic; }
-    p { margin: 0 0 .9em; text-align: justify; }
-    a { color: var(--link); text-decoration: none; }
-    code, pre { font: .85em ui-monospace, Menlo, monospace; background: var(--code); border-radius: 3px; }
-    code { padding: 0 .25em; } pre { padding: .6em .8em; overflow-x: auto; } pre code { padding: 0; background: none; }
-    blockquote { margin: 1em 0; padding-left: 1em; border-left: 3px solid var(--rule); color: var(--muted); }
-    figure { margin: 1.4em 0; text-align: center; }
-    img { max-width: 100% !important; height: auto !important; margin-left: 0 !important; margin-right: 0 !important; cursor: zoom-in; }
-    img.pw-wide { display: block; width: calc(100vw - 2em) !important; max-width: none !important; margin-left: calc(50% - 50vw + 1em) !important; cursor: zoom-out; }
-    .small { font-size: .85em; } .small p { text-align: left; }
-    .pw-bg { position: relative; } .pw-bg img { outline: 1px dashed var(--muted); outline-offset: 2px; }
-    .pw-bg::before { content: attr(data-bg); position: absolute; left: 0; top: -1.2em; font: 600 10px/1 system-ui, sans-serif; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
-    .pw-bg-left { float: left; margin: 0 1.2em .6em 0; } .pw-bg-right { float: right; margin: 0 0 .6em 1.2em; }
-    .pw-bg-left img, .pw-bg-right img { width: 100%; }
-    [data-slide] { position: relative; clear: both; }
-    [data-slide]::after { content: attr(data-slide); position: absolute; right: 0; top: .3em; font: 600 11px/1 system-ui, sans-serif; color: var(--muted); border: 1px solid currentColor; border-radius: 3px; padding: 2px 4px; background: var(--bg); }
-    h1[data-slide], h2[data-slide] { border-top: 1px solid var(--rule); padding: .6em 2.6em 0 0; }
-    p[data-slide], ul[data-slide], div[data-slide] { padding-right: 2.6em; }
-    hr[data-slide] { overflow: visible; margin: 2.2em 0 1.2em; }
-    hr[data-slide]::after { top: .5em; }
-    .notes { font: .8em/1.45 system-ui, sans-serif; color: var(--muted); border-left: 2px solid var(--rule); padding: .1em 0 .1em .8em; margin: 0 0 1em; }
-    .notes::before { content: "Notes"; display: block; font-weight: 600; font-size: .85em; letter-spacing: .04em; text-transform: uppercase; }
-    .notes p { text-align: left; margin: 0 0 .4em; }
-    @media (min-width: 74em) { .notes { float: right; clear: right; width: 14em; margin-right: -16em; } }
-    figcaption, caption { font-size: .85em; color: var(--muted); margin-top: .4em; text-align: left; }
-    math[display="block"] { display: block; margin: 1em 0; text-align: center; overflow-x: auto; }
-    .eqn { position: relative; } .eqn p { margin: 0; text-align: center; }
-    .eqno { position: absolute; right: 0; top: 50%; transform: translateY(-50%); }
-    table { border-collapse: collapse; margin: 1.2em auto; font-size: .92em; border-top: 1.5px solid var(--fg); border-bottom: 1.5px solid var(--fg); }
-    caption { caption-side: top; text-align: center; margin-bottom: .4em; }
-    th { border-bottom: 1px solid var(--fg); } th, td { padding: .25em .7em; text-align: left; }
-    hr { border: 0; border-top: 1px solid var(--rule); margin: 2em 0; }
-    #refs { margin-top: 2em; font-size: .9em; }
-    .csl-entry { padding-left: 2em; text-indent: -2em; margin: 0 0 .5em; text-align: left; }
-    .footnotes { font-size: .85em; border-top: 1px solid var(--rule); margin-top: 2em; }
-    .citation, .footnote-ref { white-space: nowrap; }
-    .pw-chapter { display: flex; justify-content: space-between; gap: 1em; font: .85em/1.4 system-ui, sans-serif; margin: 0 0 2em; }
-    .pw-chapter.next { margin: 3em 0 0; }
-    .pw-chapter a:only-child { margin-left: auto; }
-    @media (max-width: 26em) { .pw-chapter .words { display: none; } .pw-chapter a { font-size: 1.3em; } }
-    .pw-pull { position: fixed; left: 0; right: 0; z-index: 9; display: flex; flex-direction: column; align-items: center;
-      gap: 4px; pointer-events: none; font: .8em/1.3 system-ui, sans-serif; color: var(--muted); }
-    .pw-pull.down { bottom: 0; flex-direction: column-reverse; } .pw-pull.up { top: 0; }
-    .pw-pull i { display: block; height: 3px; align-self: stretch; background: var(--link); transform-origin: left; }
-    .pw-chapter.previous a:only-child[data-chapter] { margin-left: 0; }
-    .pw-chapter a { color: var(--muted); }
-    .pw-chapter a:hover { color: var(--link); }
-    /* the suggestions in the text itself (CriticMarkup, critic/view.rs) */
-    .critic-ins { color: var(--ins); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; }
-    .critic-del { color: var(--del); text-decoration: line-through; }
-    .critic-ins .citation, .critic-del .citation { white-space: normal; }
-    .critic-mark { background: rgba(255, 221, 0, 0.35); border-radius: 2px; }
-    .critic-note { font: italic .78em/1.3 system-ui, sans-serif; color: var(--muted); background: var(--code); border-radius: 3px;
-      padding: 0 .35em; margin: 0 .15em; text-align: left; }
-    .synced { background: rgba(255, 221, 0, 0.35); border-radius: 3px; transition: background 1.2s ease-out; }
-  `;
+  const SHEET = PAPER + PAGE;
 
   /** light or dark as the window is (`data-theme` of its root, Settings ▸ Appearance), else as the system is */
   let theme = $state(document.documentElement.dataset.theme ?? "");
+  /** the editor's text size (editor.ts `setEditorFont`), which the page's follows as Live Preview's does (paper.css) */
+  let editorSize = $state(document.documentElement.style.getPropertyValue("--editor-size"));
   $effect(() => {
-    const watch = new MutationObserver(() => (theme = document.documentElement.dataset.theme ?? ""));
-    watch.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    const watch = new MutationObserver(() => {
+      theme = document.documentElement.dataset.theme ?? "";
+      editorSize = document.documentElement.style.getPropertyValue("--editor-size");
+    });
+    watch.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "style"] });
     return () => watch.disconnect();
   });
   // No script of the document runs (its policy); the frame allows scripts only so that the page's own listeners on it
   // run (⌃-click and the menu to the source): WebKit runs no listener in a frame that has none.
   const POLICY = `<meta http-equiv="Content-Security-Policy" content="script-src 'none'; object-src 'none'">`;
-  const doc = $derived(`<!doctype html><html${theme ? ` data-theme="${theme}"` : ""}><meta charset="utf-8">${POLICY}<style>${SHEET}</style><body>${html}</body></html>`);
+  const doc = $derived(`<!doctype html><html${theme ? ` data-theme="${theme}"` : ""}${editorSize ? ` style="--editor-size: ${editorSize}"` : ""}><meta charset="utf-8">${POLICY}<style>${SHEET}</style><body>${html}</body></html>`);
 
   /** where `reveal` last scrolled the frame (as far as it could go): a scroll that ends there is not told
    *  (`onscrolled`), or a text the preview follows would be scrolled back to the block at the top of the frame,
    *  which near the end, where the frame cannot go as far, is an earlier one */
   let revealedAt = -1;
   /** The frame scrolled so that the block is a little below its top. */
-  function reveal() {
+  function reveal(force = false) {
+    // scrolled by the page (`free`), with the text: not to the block, but when asked (Show in Preview)
+    if (free && !force) return;
     const body = frame?.contentDocument?.body;
     const win = frame?.contentWindow;
     if (!body || !win) return;
@@ -270,20 +229,88 @@
     reveal();
   });
 
+  /** Where the blocks of the frame begin (px from its top), in order: for the page to match them to the text's. */
+  export function tops(): number[] {
+    const body = frame?.contentDocument?.body;
+    return body ? blocks(body).map((el) => el.offsetTop) : [];
+  }
+
+  /** The frame's scroll: the top of what shows, its height, and the height of the whole page (px). */
+  export function scrollState(): { top: number; height: number; total: number } | null {
+    const win = frame?.contentWindow;
+    const body = frame?.contentDocument?.body;
+    return win && body ? { top: win.scrollY, height: win.innerHeight, total: body.scrollHeight } : null;
+  }
+
+  /** The frame scrolled to `top` by the page (not told back, `onscrolledTo`). */
+  export function scrollToY(top: number) {
+    const win = frame?.contentWindow;
+    const body = frame?.contentDocument?.body;
+    if (!win || !body) return;
+    const to = Math.round(Math.max(0, Math.min(top, body.scrollHeight - win.innerHeight)));
+    if (Math.abs(to - win.scrollY) < 1) return;
+    revealedAt = to;
+    win.scrollTo({ top: to });
+  }
+
   /** The block the cursor is in brought into view and marked a moment (Show in Preview). */
   /** The keys to the preview (its side was the one worked in). */
   export function focus() {
     frame?.contentWindow?.focus();
   }
 
-  export function flash() {
-    reveal();
+  export function flash(at?: Place | null) {
+    reveal(true);
     const body = frame?.contentDocument?.body;
     const all = body ? blocks(body) : [];
     const el = all[Math.min(block, all.length - 1)];
     if (!el) return;
-    el.classList.add("synced");
-    setTimeout(() => el.classList.remove("synced"), 1400);
+    // the word of the text's cursor in its block, lit; else the block
+    const mark = at?.word ? markWord(el, at) : null;
+    const lit = mark ?? el;
+    if (mark) mark.scrollIntoView({ block: "nearest" });
+    lit.classList.add("synced");
+    setTimeout(() => {
+      lit.classList.remove("synced");
+      // the mark taken out after its light has faded, its text left in its place
+      if (mark) setTimeout(() => mark.replaceWith(...mark.childNodes), 1300);
+    }, 1400);
+  }
+
+  /** A word of the text and the words before and after it there (`flash`). */
+  type Place = { word: string; before: string[]; after: string[] };
+
+  /** The place of `at.word` in the block `el` whose words around are most like `at`'s: wrapped in a span, returned;
+   *  null when the word is not in the block (or across elements there). */
+  function markWord(el: HTMLElement, at: Place): HTMLElement | null {
+    const doc = el.ownerDocument;
+    const walker = doc.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    const nodes: { node: Text; start: number }[] = [];
+    let text = "";
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      nodes.push({ node: n as Text, start: text.length });
+      text += n.textContent ?? "";
+    }
+    const words = (t: string) => t.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+    const escaped = at.word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    let best: { at: number; score: number } | null = null;
+    for (const m of text.matchAll(new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, "gu"))) {
+      const i = m.index ?? 0;
+      const before = words(text.slice(Math.max(0, i - 80), i)).slice(-at.before.length);
+      const after = words(text.slice(i + at.word.length, i + at.word.length + 80)).slice(0, at.after.length);
+      const score = at.before.filter((w) => before.includes(w.toLowerCase())).length + at.after.filter((w) => after.includes(w.toLowerCase())).length;
+      if (!best || score > best.score) best = { at: i, score };
+    }
+    if (!best) return null;
+    const end = best.at + at.word.length;
+    const holder = nodes.findLast((n) => n.start <= best.at);
+    if (!holder || end > holder.start + (holder.node.textContent?.length ?? 0)) return null;
+    const range = doc.createRange();
+    range.setStart(holder.node, best.at - holder.start);
+    range.setEnd(holder.node, end - holder.start);
+    const mark = doc.createElement("span");
+    range.surroundContents(mark);
+    return mark;
   }
 
   /** What was clicked in the frame: the text of its block (a paragraph, an item, a heading, a caption) and the word. */
@@ -414,9 +441,16 @@
     let atTop = -1;
     let pending = 0;
     frame?.contentWindow?.addEventListener("scroll", () => {
-      if (!onscrolled || pending) return;
+      if ((!onscrolled && !onscrolledTo) || pending) return;
       pending = requestAnimationFrame(() => {
         pending = 0;
+        // scrolled by hand, its place told at once (the page's own scroll, `scrollToY`, not)
+        if (onscrolledTo) {
+          const y = frame?.contentWindow?.scrollY ?? 0;
+          if (Math.abs(y - revealedAt) <= 1) return;
+          revealedAt = -1;
+          return onscrolledTo(y);
+        }
         // the margin a block is shown at (`block`: 48 px below the top), and the text's (+page: TOP_MARGIN): a block
         // put at the top is the one told, or the preview and a text following each other would creep upwards
         const top = (frame?.contentWindow?.scrollY ?? 0) + 49;
@@ -471,6 +505,9 @@
           if (e.target instanceof (doc.defaultView?.HTMLImageElement ?? HTMLImageElement)) (e.target as HTMLElement).classList.toggle("pw-wide");
           let el = e.target as Element | null;
           while (el && el.parentElement && el.parentElement !== doc.body) el = el.parentElement;
+          // the word clicked found in the text, by the words around it (`onplace`); else its block, by its index
+          const at = onplace ? clicked(e) : null;
+          if (at) return onplace?.(at.text, at.word, at.around, e.clientY / (doc.defaultView?.innerHeight || 1));
           const index = el && el.parentElement === doc.body ? blocks(doc.body).indexOf(el as HTMLElement) : -1;
           if (index >= 0) onblock?.(index);
           return;
@@ -533,6 +570,7 @@
       });
     }
     reveal();
+    onloaded?.();
   }
 </script>
 

@@ -59,7 +59,7 @@
         }),
         listen<number>("preview-block", (e) => (block = e.payload)),
         listen<{ headings: Heading[]; here: number }>("preview-outline", (e) => ({ headings, here } = e.payload)),
-        listen("preview-flash", () => queueMicrotask(() => preview?.flash())),
+        listen<{ word: string; before: string[]; after: string[] } | null>("preview-flash", (e) => queueMicrotask(() => preview?.flash(e.payload))),
         // View ▸ Show Preview (⇧⌘P) with the preview in front: back to its text, as a toggle
         listen("preview", () => void invoke("bring_tab", { page: of })),
         // File ▸ Print…: the preview as it shows

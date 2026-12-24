@@ -24,8 +24,10 @@
   import { REVEAL, trashKey } from "../editor/platform";
   import { LogicalPosition } from "@tauri-apps/api/dpi";
   import { getCurrentWebview } from "@tauri-apps/api/webview";
-  import { onMount } from "svelte";
-  import type { Kind, Node } from "./types";
+  import { onMount, tick, untrack } from "svelte";
+  import type { Node } from "./types";
+  import { FILE_ICONS, fileIcon, fileKind } from "./fileIcons";
+  import { REVEAL_FRONT } from "./reveal";
 
   let {
     root,
@@ -34,6 +36,9 @@
     front = null,
     open = $bindable([]),
     badge,
+    opensOutside,
+    onhead,
+    onoutline,
     extra,
     onopen,
     onnew,
@@ -42,9 +47,15 @@
     ondefault,
     onunlink,
     ontrash,
+    colour = null,
+    name = null,
   }: {
     /** the path of the project folder */
     root: string;
+    /** the project's colour (CSS), that of the head of the tree; none: the accent */
+    colour?: string | null;
+    /** the project's name, in the head that switches projects (`onhead`); none: the folder's */
+    name?: string | null;
     files: Node[];
     linked?: Node[];
     /** the file in front */
@@ -52,6 +63,13 @@
     /** the folders open (none at first) */
     open?: string[];
     badge?: (node: Node) => Badge | null;
+    /** whether a file opens in another app (the default one), not in a tab: marked at the end of its row */
+    opensOutside?: (node: Node) => boolean;
+    /** the head (the project's folder) clicked, under which the app shows what it will (papers-write: the projects
+     *  to switch to); none: the head is not a button */
+    onhead?: (head: HTMLElement) => void;
+    /** a file's outline asked for (its row's outline button: the Markdown and LaTeX files); none: no button */
+    onoutline?: (node: Node) => void;
     extra?: (node: Node) => Extra[];
     onopen: (node: Node) => void;
     /** a Markdown file of this name to make in a folder of the project */
@@ -159,11 +177,19 @@
       } catch {}
     };
     claim();
-    const unlisten = getCurrentWebview().listen<boolean>("tab-shown", (e) => e.payload && claim());
+    const unlisten = getCurrentWebview().listen<boolean>("tab-shown", (e) => {
+      if (!e.payload) return;
+      reveal(true);
+      claim();
+    });
     window.addEventListener("focus", claim);
+    // this page's tab clicked while in front: the file shown again
+    const again = () => reveal(true);
+    window.addEventListener(REVEAL_FRONT, again);
     return () => {
       unlisten.then((f) => f());
       window.removeEventListener("focus", claim);
+      window.removeEventListener(REVEAL_FRONT, again);
     };
   });
 
@@ -236,27 +262,78 @@
     open = opened.has(folder.path) ? open.filter((p) => p !== folder.path) : [...open, folder.path];
   }
 
+  /** the file in front last shown in the tree: shown again only when another, or when its tab comes to the front */
+  let revealed: string | null = null;
+
+  /** The file in front shown in the tree: the folders it is in opened, its row scrolled to (not given the keys). Once
+   *  per file, so that a folder closed by hand stays closed; `again`, as its tab comes to the front. */
+  function reveal(again = false) {
+    const sep = root.includes("/") ? "/" : "\\";
+    if (!front || !front.startsWith(root + sep) || !files.length || (!again && revealed === front)) return;
+    revealed = front;
+    const parts = front.slice(root.length + 1).split(sep).slice(0, -1);
+    const folders = parts.map((_, i) => root + sep + parts.slice(0, i + 1).join(sep));
+    const closed = folders.filter((f) => !opened.has(f));
+    if (closed.length) open = [...open, ...closed];
+    const shown = front;
+    void tick().then(() => rows().find((r) => r.dataset.path === shown)?.scrollIntoView({ block: "nearest" }));
+  }
+
+  $effect(() => {
+    void [front, files];
+    untrack(() => reveal());
+  });
+
+  /** The rows stuck at the top (the head, open folders whose files scroll under them) marked, the lowest with a
+   *  shadow: rows are hidden above it. Asked as the tree scrolls and as it changes. */
+  function markStuck() {
+    if (!element) return;
+    const sticky = [...element.querySelectorAll<HTMLElement>(".root, .folder-row.open")];
+    let last: HTMLElement | null = null;
+    for (const row of sticky) {
+      // stuck: what holds it (the tree for the head, the folder's box) has gone further up than the row
+      const holder = row.classList.contains("root") ? element : row.parentElement;
+      const stuck = !!holder && holder.getBoundingClientRect().top < row.getBoundingClientRect().top - 0.5 - (row.classList.contains("root") ? 6 : 0);
+      row.classList.toggle("stuck", stuck);
+      row.classList.remove("last-stuck");
+      if (stuck && (!last || row.getBoundingClientRect().bottom >= last.getBoundingClientRect().bottom)) last = row;
+    }
+    last?.classList.add("last-stuck");
+  }
+
+  $effect(() => {
+    if (!element) return;
+    // the box that scrolls: the nearest one above the tree that does
+    let scroller: HTMLElement | null = element.parentElement;
+    while (scroller && !/(auto|scroll)/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+    if (!scroller) return;
+    const box = scroller;
+    box.addEventListener("scroll", markStuck, { passive: true });
+    return () => box.removeEventListener("scroll", markStuck);
+  });
+  $effect(() => {
+    void [open, files];
+    void tick().then(markStuck);
+  });
+
   /** The folder holding a path, with the home folder as ~ (empty for a path at the root). */
   function parent(path: string): string {
     const dir = path.slice(0, path.lastIndexOf("/"));
     return dir.replace(/^\/Users\/[^/]+/, "~");
   }
 
-  const LABELS: Record<Kind, string> = {
-    folder: "",
-    pdf: "PDF",
-    markdown: "MD",
-    latex: "TEX",
-    text: "TXT",
-    bib: "BIB",
-    image: "IMG",
-    other: "",
-  };
 </script>
 
 {#snippet chevron(open: boolean)}
   <svg class="chevron" class:open viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
     <path d="M4 2.25 7.75 6 4 9.75" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+  </svg>
+{/snippet}
+
+<!-- a file's icon: its kind's glyph (fileIcons.ts), in thin lines, a little smaller than a folder's filled icon -->
+{#snippet iconOf(name: string)}
+  <svg class="glyph file-glyph" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    {@html FILE_ICONS[fileIcon(name)]}
   </svg>
 {/snippet}
 
@@ -286,8 +363,7 @@
 {#snippet nameRow()}
   {#if naming}
     <div class="item naming">
-      <span class="disclosure"></span>
-      <span class="kind markdown">MD</span>
+      <span class="icon">{@render iconOf("new.md")}</span>
       <input
         bind:value={naming.name}
         use:focusName
@@ -312,8 +388,12 @@
     {#if node.kind === "folder"}
       {@const empty = !node.children?.length}
       {@const unfolded = (!empty && opened.has(node.path)) || naming?.folder === node.path}
+      <!-- an open folder's row stays at the top while its files scroll under it (under the head and the folders it is
+           in), so that it can be closed at once -->
+      <div class="folder" style:--level={depth}>
       <button
-        class="item"
+        class="item folder-row"
+        class:open={unfolded}
         class:empty
         class:selected={selected === node.path}
         data-path={node.path}
@@ -321,11 +401,12 @@
         oncontextmenu={(e) => menu(e, node, outside, depth === 0)}
         title={node.path}
       >
-        <span class="disclosure">{#if !empty}{@render chevron(unfolded)}{/if}</span>
-        {@render folderIcon()}
+        <span class="icon">{@render folderIcon()}</span>
         {#if from}{@render linkIcon()}{/if}
         <span class="name">{node.name}</span>
         {#if from}<span class="from">{from}</span>{/if}
+        <!-- the folder's arrow at the end of its row: the icons of files and folders line up at each level -->
+        <span class="disclosure">{#if !empty}{@render chevron(unfolded)}{/if}</span>
       </button>
       {#if unfolded}
         <div class="children" style:--depth={depth + 1}>
@@ -333,9 +414,11 @@
           {#if node.children}{@render tree(node.children, depth + 1, outside)}{/if}
         </div>
       {/if}
+      </div>
     {:else}
       <button
         class="item"
+        class:quiet={fileKind(node.name)[1] === "quiet"}
         class:front={node.path === front}
         class:missing={node.missing}
         class:selected={selected === node.path}
@@ -345,12 +428,31 @@
         aria-disabled={node.missing}
         title={node.missing ? `${node.path}: not found` : node.path}
       >
-        <span class="disclosure"></span>
-        <span class="kind {node.kind}">{LABELS[node.kind]}</span>
+        <span class="icon">{@render iconOf(node.name)}</span>
         {#if from}{@render linkIcon()}{/if}
         <span class="name">{node.name}</span>
         {#if from}<span class="from">{from}</span>{/if}
         {#if badge?.(node)}{@const mark = badge(node)!}<span class="badge" title={mark.title}>{mark.label}</span>{/if}
+        {#if onoutline && (node.kind === "markdown" || node.kind === "latex") && !node.missing}
+          <!-- in to the file's outline: always on the file in front, on the others under the pointer -->
+          <span
+            class="to-outline"
+            role="button"
+            tabindex="-1"
+            title="Outline of {node.name}"
+            aria-label="Outline"
+            onclick={(e) => (e.stopPropagation(), onoutline(node))}
+            onkeydown={(e) => e.key === "Enter" && (e.stopPropagation(), onoutline(node))}
+          >
+            <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M2.5 4h11M5 8h8.5M7.5 12h6" /></svg>
+          </span>
+        {/if}
+        {#if opensOutside?.(node)}
+          <svg class="outside" viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-label="Opens in another app">
+            <title>Opens in another app</title>
+            <path d="M15 3h6v6" /> <path d="M10 14 21 3" /> <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+          </svg>
+        {/if}
       </button>
     {/if}
   {/each}
@@ -358,11 +460,24 @@
 
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 <div class="tree" bind:this={element} tabindex="-1" onkeydown={keys} role="tree">
-  <h4>Folder</h4>
-  <div class="root" title={root} oncontextmenu={folderMenu} role="presentation">
-    {@render folderIcon()}
-    <span class="name">{folder}</span>
-  </div>
+  <!-- the project's folder: the head of its tree, in the project's colour, a line under it -->
+  {#if onhead}
+    <!-- the head: the project, a square of its colour and its name, which lists the projects to switch to -->
+    <div class="root head" style:--head={colour ?? "var(--accent)"} oncontextmenu={folderMenu} role="presentation">
+      <span class="square" aria-hidden="true"></span>
+      <button class="switch" title="Switch project ({root})" onclick={(e) => onhead(e.currentTarget.parentElement as HTMLElement)}>
+        <span class="name">{name?.trim() || folder}</span>
+        <svg class="more" viewBox="0 0 12 12" width="10" height="10" aria-hidden="true">
+          <path d="M2.75 4.5 6 7.75 9.25 4.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </button>
+    </div>
+  {:else}
+    <div class="root" style:--head={colour ?? "var(--accent)"} title={root} oncontextmenu={folderMenu} role="presentation">
+      {@render folderIcon()}
+      <span class="name">{folder}</span>
+    </div>
+  {/if}
   <div class="level" style:--depth={0}>
     {#if naming?.folder === root}{@render nameRow()}{/if}
     {@render tree(files, 0, false)}
@@ -377,20 +492,80 @@
 
 <style>
   .tree {
+    /* a row's height, and the head's: where the open folders stick while their files scroll */
+    --row: 24px;
+    --head-height: 32px;
     padding: 0 6px 10px;
   }
-  /* the project's folder, above its tree */
+  /* the project's folder, the head of its tree: tinted, a line under it */
   .root {
     display: flex;
     align-items: center;
     gap: 6px;
-    margin: 0 0 3px;
-    padding: 3px 8px;
+    margin: 6px 0 4px;
+    padding: 5px 8px;
     font-weight: 600;
     white-space: nowrap;
+    border-radius: 5px 5px 0 0;
+    background: color-mix(in srgb, var(--head) 22%, var(--sidebar, var(--bg)));
+    border-bottom: 2px solid var(--head);
+    /* the head stays at the top while the files scroll */
+    position: sticky;
+    top: 0;
+    z-index: 6;
+    height: var(--head-height);
+    box-sizing: border-box;
+  }
+  /* the head as a button: the projects to switch to under it */
+  .root.head {
+    padding: 0 4px 0 8px;
+    gap: 2px;
+  }
+  .head button {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 26px;
+    padding: 0 6px;
+    font: inherit;
+    font-weight: 600;
+    color: inherit;
+    text-align: left;
+    background: none;
+    border: none;
+    border-radius: 5px;
+    cursor: pointer;
+  }
+  /* drawn on the head's own colour, never see-through: the head is stuck over the files */
+  .head button:hover {
+    background: color-mix(in srgb, var(--head) 22%, color-mix(in srgb, var(--fg) 8%, transparent));
+  }
+  .head .switch {
+    flex: 1;
+    min-width: 0;
+  }
+  /* the project's colour, as in the list of projects to switch to */
+  .square {
+    flex: none;
+    width: 10px;
+    height: 10px;
+    margin: 0 2px;
+    border-radius: 3px;
+    background: var(--head);
+  }
+  .root.head .name {
+    flex: 0 1 auto;
+  }
+  .more {
+    flex: none;
+    color: var(--muted);
+  }
+  .head .switch:hover .more {
+    color: var(--fg);
   }
   .root .glyph {
-    color: var(--accent);
+    color: var(--head);
+    opacity: 1;
   }
   h4 {
     margin: 12px 8px 3px;
@@ -405,6 +580,10 @@
     align-items: center;
     gap: 6px;
     width: 100%;
+    height: var(--row);
+    box-sizing: border-box;
+    /* scrolled to (the file in front, the keys' row): below the head and the open folders stuck above it */
+    scroll-margin-top: calc(var(--head-height) + var(--depth) * var(--row));
     font: inherit;
     color: inherit;
     text-align: left;
@@ -416,6 +595,24 @@
   }
   .item:hover:not(.missing, .naming) {
     background: var(--chip);
+  }
+  /* an open folder's row, stuck under the head and the folders it is in while its files scroll: drawn on the
+     sidebar's colour; the lowest one stuck has a shadow, as the rows above it are hidden */
+  .folder-row.open {
+    position: sticky;
+    top: calc(var(--head-height) + var(--level) * var(--row));
+    z-index: calc(5 - var(--level));
+    background: var(--sidebar, var(--bg));
+  }
+  .folder-row.open:hover {
+    background: linear-gradient(var(--chip), var(--chip)) var(--sidebar, var(--bg));
+  }
+  .folder-row:global(.stuck) {
+    border-radius: 0;
+  }
+  .folder-row:global(.last-stuck),
+  .root:global(.last-stuck) {
+    box-shadow: 0 4px 5px -3px rgba(0, 0, 0, 0.35);
   }
   /* the row the keys are on */
   .item.selected {
@@ -444,7 +641,14 @@
     -webkit-user-select: text;
     user-select: text;
   }
-  /* a folder's contents: a guide line under the folder's chevron spans them */
+  /* a folder's or a file's icon, the same size: the names line up */
+  .icon {
+    flex: none;
+    width: 16px;
+    display: flex;
+    justify-content: center;
+  }
+  /* a folder's contents: a guide line under the folder's icon spans them */
   .children {
     position: relative;
   }
@@ -453,11 +657,12 @@
     position: absolute;
     top: 0;
     bottom: 2px;
-    left: calc(8px + 9px + (var(--depth) - 1) * 14px - 0.5px);
+    left: calc(8px + 8px + (var(--depth) - 1) * 14px - 0.5px);
     border-left: 1px solid var(--line);
     pointer-events: none;
   }
   .disclosure {
+    margin-left: auto;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -481,6 +686,18 @@
     flex: none;
     color: var(--muted);
   }
+  /* files: their glyph's lines closer to the text's colour than the folders' grey; the files one neither edits nor
+     looks at (fileIcons.ts: configuration, logs, built files…) muted, name and glyph */
+  .file-glyph {
+    color: color-mix(in srgb, var(--fg) 62%, transparent);
+  }
+  .item.quiet .name {
+    color: var(--muted);
+  }
+  .item.quiet .file-glyph {
+    color: var(--muted);
+    opacity: 0.7;
+  }
   .item.empty .name {
     color: var(--muted);
   }
@@ -500,6 +717,40 @@
     font-size: 11px;
   }
   /* the app's pill on a file's row (papers-review: the review) */
+  /* a file that opens in another app: Lucide's external-link, small and muted, at the end of its row */
+  /* the way in to a file's outline, at the end of its row */
+  .to-outline {
+    flex: none;
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 18px;
+    border-radius: 4px;
+    color: var(--muted);
+    visibility: hidden;
+  }
+  .badge + .to-outline {
+    margin-left: 4px;
+  }
+  .item.front .to-outline,
+  .item:hover .to-outline {
+    visibility: visible;
+  }
+  .to-outline:hover {
+    color: var(--fg);
+    background: color-mix(in srgb, var(--fg) 12%, transparent);
+  }
+  .outside {
+    flex: none;
+    margin-left: auto;
+    color: var(--muted);
+    opacity: 0.7;
+  }
+  .badge + .outside {
+    margin-left: 4px;
+  }
   .badge {
     flex: none;
     margin-left: auto;
@@ -510,33 +761,5 @@
     font-size: 10px;
     font-weight: 600;
     line-height: 1.4;
-  }
-  .kind {
-    flex: none;
-    width: 26px;
-    font: 600 8.5px/1 -apple-system, sans-serif;
-    padding: 3px 0;
-    border-radius: 3px;
-    text-align: center;
-    color: #fff;
-    background: #9a9aa2;
-  }
-  .kind:empty {
-    background: none;
-  }
-  .kind.pdf {
-    background: #d04545;
-  }
-  .kind.markdown {
-    background: #4a76d6;
-  }
-  .kind.bib {
-    background: #2f9e6e;
-  }
-  .kind.latex {
-    background: #3d8c8c;
-  }
-  .kind.image {
-    background: #a0659e;
   }
 </style>

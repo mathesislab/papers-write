@@ -12,6 +12,7 @@
   import { FileEditor, type EditorPrefs, type FileRead, type Status } from "papers-write/editor";
   import { listen } from "$lib/events";
   import { appendLines, followLink, linkOf } from "$lib/notesLinks";
+  import { placeKept } from "$lib/place";
 
   let {
     read,
@@ -50,6 +51,15 @@
     }
   }
 
+  /** Where the notes are read: the place of their file, as their tab and the other panes keep it (place.ts). */
+  const place = placeKept(() => notes?.path ?? null, () => editor?.view());
+  /** The notes at the place kept, once they are read. */
+  async function placed() {
+    for (let tries = 0; tries < 100 && !editor?.view(); tries++) await new Promise((r) => setTimeout(r, 20));
+    await new Promise((r) => setTimeout(r, 30));
+    place.restore();
+  }
+
   /** The lines Add Note Here started in these notes put at their end, once the notes are read. */
   export async function takeLines() {
     for (let tries = 0; tries < 100 && !editor?.view(); tries++) await new Promise((r) => setTimeout(r, 20));
@@ -58,6 +68,9 @@
     appendLines(view, await invoke<string[]>("take_notes_line", { path: notes.path }).catch(() => []));
   }
 
+  /** the notes' editor, and whether they are shown as not saved (the measuring of the app types in them) */
+  export const view = () => editor?.view();
+  export const unsaved = () => status === "editing";
   export const focus = () => editor?.focus();
   export const hasFocus = () => editor?.hasFocus() ?? false;
   /** what is typed and not yet written, written (before a build or a commit, as the text's) */
@@ -96,13 +109,14 @@
   }
 
   onMount(() => {
-    void ask(invoke<Notes>("project_notes")).then(() => tick()).then(takeLines);
+    void ask(invoke<Notes>("project_notes")).then(() => tick()).then(placed).then(takeLines);
     const unlisten = [
       listen("notes-changed", () => editor?.changedOnDisk()),
       // what was typed in the notes elsewhere and not saved (their tab, the pane beside another text)
       listen<string>("draft-changed", (e) => void (e.payload === notes?.path && editor?.draftChanged())),
     ];
     return () => {
+      place.stop();
       void invoke("watch_notes", { path: null }).catch(() => {});
       unlisten.forEach((u) => void u.then((f) => f()));
     };
@@ -138,6 +152,7 @@
           {autosave}
           {drafts}
           {prefs}
+          extensions={[place.extension]}
           onsync={follow}
           hover={{ link: open }}
           bind:status

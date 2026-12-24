@@ -182,8 +182,11 @@ fn tile(root: &Path, current: bool) -> Tile {
             short: project.manifest.short.clone(),
             colour: colour_of(&project),
             current,
-            // its words and suggestions counted apart: should that fail, the tile is still there, without them
-            detail: papers_guard::isolated(format!("the project bar: {}", root.display()), || detail(&project)).flatten(),
+            // the word count and open suggestions with the initials only (Settings ▸ Window ▸ Project tiles), counted apart:
+            // should that fail, the tile is still there, without them
+            detail: (crate::settings::get().project_tiles == crate::settings::ProjectTiles::Initials)
+                .then(|| papers_guard::isolated(format!("the project bar: {}", root.display()), || detail(&project)).flatten())
+                .flatten(),
             missing: false,
             loose: false,
             tooltip: None,

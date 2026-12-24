@@ -636,7 +636,7 @@ fn command(app: &AppHandle, id: &str) {
             // itself), kept, and every page told (the texts change their panes' form)
             let mode = id.trim_start_matches("panes-").to_string();
             for other in ["side", "tabs", "auto"] {
-                if let Some(item) = app.menu().and_then(|m| m.get(&format!("panes-{other}"))).and_then(|k| k.as_check_menuitem().cloned()) {
+                if let Some(item) = crate::menu::check_item(app, &format!("panes-{other}")) {
                     let _ = item.set_checked(other == mode);
                 }
             }
@@ -709,10 +709,28 @@ pub async fn popup_menu(webview: tauri::Webview, window: tauri::Window, rid: tau
     menu.popup_at(window, tauri::LogicalPosition::new(x.unwrap_or(0.0), y.unwrap_or(0.0))).map_err(|e| e.to_string())
 }
 
-/// An item of the menu bar, in whichever menu it is.
+/// An item of the menu bar, in whichever menu or submenu it is (`Menu::get` and `Submenu::get` look only at their own
+/// items, not into their submenus).
+pub fn find(app: &AppHandle, id: &str) -> Option<tauri::menu::MenuItemKind<Wry>> {
+    fn within(items: Vec<tauri::menu::MenuItemKind<Wry>>, id: &str) -> Option<tauri::menu::MenuItemKind<Wry>> {
+        items.into_iter().find_map(|kind| {
+            if kind.id() == id {
+                return Some(kind);
+            }
+            kind.as_submenu().and_then(|s| within(s.items().ok()?, id))
+        })
+    }
+    within(app.menu()?.items().ok()?, id)
+}
+
+/// A check item of the menu bar, wherever it is.
+pub fn check_item(app: &AppHandle, id: &str) -> Option<CheckMenuItem<Wry>> {
+    find(app, id).and_then(|k| k.as_check_menuitem().cloned())
+}
+
+/// A plain item of the menu bar, wherever it is.
 fn item_of(app: &AppHandle, id: &str) -> Option<MenuItem<Wry>> {
-    let menu = app.menu()?;
-    menu.items().ok()?.into_iter().find_map(|kind| kind.as_submenu().and_then(|s| s.get(id)).and_then(|i| i.as_menuitem().cloned()))
+    find(app, id).and_then(|k| k.as_menuitem().cloned())
 }
 
 /// View ▸ Show Sidebar and Show Outline saying Hide while the page in front shows them (as it tells, when it changes and when its
@@ -738,7 +756,7 @@ pub fn view_shown(app: AppHandle, preview: bool, pdf: bool, notes: bool, panes: 
         }
     }
     for mode in ["side", "tabs", "auto"] {
-        if let Some(item) = app.menu().and_then(|m| m.get(&format!("panes-{mode}"))).and_then(|k| k.as_check_menuitem().cloned()) {
+        if let Some(item) = crate::menu::check_item(&app, &format!("panes-{mode}")) {
             let _ = item.set_checked(panes == mode);
         }
     }
@@ -746,7 +764,7 @@ pub fn view_shown(app: AppHandle, preview: bool, pdf: bool, notes: bool, panes: 
 
 /** Edit ▸ Read Aloud as Read Aloud can be: on while a command is set, Stop Reading while it reads. */
 pub fn read_aloud_item(app: &AppHandle, set: Option<bool>, reading: Option<bool>) {
-    let Some(item) = app.menu().and_then(|m| m.get("read-aloud")).and_then(|k| k.as_menuitem().cloned()) else {
+    let Some(item) = item_of(app, "read-aloud") else {
         return;
     };
     if let Some(set) = set {

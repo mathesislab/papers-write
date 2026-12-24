@@ -230,3 +230,27 @@ test("in a deck, a slide's `---` is hidden off the cursor's line; in a paper it 
   const paper = md("---\ntitle: P\n---\n\nText\n\n---\n\nMore|");
   assert.ok(!hiddenRanges(paper).some((s) => paper.sliceDoc(s.from, s.to) === "---"));
 });
+
+test("a heading's attributes of any kind are hidden off its line: {.unnumbered}, {-}, a label with classes", () => {
+  assert.deepEqual(hidden("# Intro {.unnumbered}\n\ntext"), ["# ", " {.unnumbered}"]);
+  assert.deepEqual(hidden("# Intro {-}\n\ntext"), ["# ", " {-}"]);
+  assert.deepEqual(hidden("## Methods {#sec:m .unlisted}\n\ntext"), ["## ", " {#sec:m .unlisted}"]);
+  // braces in a sentence, not at the end of the line, stay
+  assert.deepEqual(hidden("a {.x} b\n\ntext"), []);
+});
+
+test("comments drawn as a hint off the cursor: a block of its own lines, or within a line; shown as typed on their lines", () => {
+  const doc = "text\n\n<!-- a note\nto self -->\n\nmore <!-- aside --> end\n\nlast|";
+  assert.deepEqual(hidden(doc), ["<!-- a note\nto self -->", "<!-- aside -->"]);
+  assert.deepEqual(blocksOf(md(doc)).map((b) => b.what), [{ kind: "hint", text: "comment" }]);
+  assert.deepEqual(hidden("text\n\n<!-- a| note -->\n\nend"), []);
+  // a Marp deck's directives stay as they are drawn (small and muted)
+  assert.deepEqual(blocksOf(md("---\nmarp: true\n---\n\n<!-- _class: lead -->\n\n# One\n")).map((b) => b.what.kind), ["front"]);
+});
+
+test("a text opens after its front matter, not on it (Live Preview would show it as typed)", async () => {
+  const { startAfterFrontMatter } = await import("../src/lib/editor/slides.ts");
+  assert.equal(startAfterFrontMatter("---\ntitle: X\n---\n\ntext"), "---\ntitle: X\n---\n".length);
+  assert.equal(startAfterFrontMatter("# No front matter\n"), 0);
+  assert.equal(startAfterFrontMatter("---\nunclosed\n"), 0);
+});

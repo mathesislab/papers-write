@@ -344,7 +344,7 @@ pub async fn review_confirm(window: Webview, message: String, ok: String) -> boo
 }
 
 fn sync_menu(app: &AppHandle, suggesting: bool) {
-    if let Some(item) = app.menu().and_then(|m| m.get("suggest")).and_then(|k| k.as_check_menuitem().cloned()) {
+    if let Some(item) = crate::menu::check_item(app, "suggest") {
         let _ = item.set_checked(suggesting);
     }
 }
@@ -352,7 +352,7 @@ fn sync_menu(app: &AppHandle, suggesting: bool) {
 /// The three views of the menu, the one shown checked.
 fn sync_views(app: &AppHandle, view: &str) {
     for id in ["markup", "accepted", "original"] {
-        if let Some(item) = app.menu().and_then(|m| m.get(&format!("view-{id}"))).and_then(|k| k.as_check_menuitem().cloned()) {
+        if let Some(item) = crate::menu::check_item(app, &format!("view-{id}")) {
             let _ = item.set_checked(id == view);
         }
     }
